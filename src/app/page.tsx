@@ -1,0 +1,292 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import { ExamPaper, ExamTemplate, ExamSection, OmrConfig, PaperMode } from '@/types/exam';
+import {
+  DEFAULT_TEMPLATE,
+  SAMPLE_SCIENCE_RAW_TEXT,
+  SAMPLE_MATH_RAW_TEXT,
+  SAMPLE_HINDI_BILINGUAL_RAW_TEXT,
+} from '@/lib/sample-data';
+import { parsePastedExamText } from '@/lib/parser';
+import { Navbar } from '@/components/Navbar';
+import { Step0ModePicker } from '@/components/Step0ModePicker';
+import { Step1TemplateBuilder } from '@/components/Step1TemplateBuilder';
+import { Step2PasteParser } from '@/components/Step2PasteParser';
+import { Step3Editor } from '@/components/Step3Editor';
+import { Step4Export } from '@/components/Step4Export';
+import { Step5OmrStudio } from '@/components/Step5OmrStudio';
+
+const STORAGE_KEY = 'paperpress_current_paper_v2';
+
+export default function Home() {
+  // Always start on Step 0 so the teacher chooses Normal Paper vs OMR-Based Test first!
+  const [currentStep, setCurrentStep] = useState<number>(0);
+  const [paperMode, setPaperMode] = useState<PaperMode>('standard');
+  const [hasSavedDraft, setHasSavedDraft] = useState<boolean>(false);
+
+  const [template, setTemplate] = useState<ExamTemplate>(DEFAULT_TEMPLATE);
+  const [rawText, setRawText] = useState<string>(SAMPLE_SCIENCE_RAW_TEXT);
+  const [paper, setPaper] = useState<ExamPaper>(() => {
+    const initialSections = parsePastedExamText(SAMPLE_SCIENCE_RAW_TEXT);
+    const total = initialSections.reduce(
+      (sum, sec) =>
+        sum + sec.questions.reduce((qSum, q) => qSum + (q.marks !== undefined ? q.marks : 0), 0),
+      0
+    );
+    return {
+      id: 'paper_1',
+      mode: 'standard',
+      title: DEFAULT_TEMPLATE.examTitle,
+      template: DEFAULT_TEMPLATE,
+      sections: initialSections,
+      totalAllocatedMarks: total,
+      updatedAt: new Date().toISOString(),
+    };
+  });
+
+  useEffect(() => {
+    try {
+      const saved =
+        localStorage.getItem(STORAGE_KEY) || localStorage.getItem('examcrafter_current_paper');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed?.template && parsed?.sections) {
+          setPaper(parsed);
+          setTemplate(parsed.template);
+          setPaperMode(parsed.mode || 'standard');
+          setHasSavedDraft(true);
+        }
+      }
+    } catch (e) {
+      console.warn('LocalStorage error:', e);
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...paper, mode: paperMode }));
+    } catch {
+      // Ignore quota exceeded
+    }
+  }, [paper, paperMode]);
+
+  const handleSelectMode = (mode: PaperMode) => {
+    setPaperMode(mode);
+    setPaper((prev) => ({
+      ...prev,
+      mode,
+      updatedAt: new Date().toISOString(),
+    }));
+    setCurrentStep(1);
+  };
+
+  const handleResumeDraft = () => {
+    setCurrentStep(3);
+  };
+
+  const handleTemplateChange = (updatedTemplate: ExamTemplate) => {
+    setTemplate(updatedTemplate);
+    setPaper((prev) => ({
+      ...prev,
+      template: updatedTemplate,
+      title: updatedTemplate.examTitle,
+      updatedAt: new Date().toISOString(),
+    }));
+  };
+
+  const handleQuestionsParsed = (sections: ExamSection[], updatedRawText: string) => {
+    setRawText(updatedRawText);
+    const marksSum = sections.reduce(
+      (sum, sec) =>
+        sum +
+        sec.questions.reduce((qSum, q) => qSum + (q.marks !== undefined ? q.marks : 0), 0),
+      0
+    );
+
+    setPaper((prev) => ({
+      ...prev,
+      sections,
+      totalAllocatedMarks: marksSum,
+      updatedAt: new Date().toISOString(),
+    }));
+
+    setCurrentStep(3);
+  };
+
+  const handleUpdateOmrConfig = (omr: OmrConfig) => {
+    setPaper((prev) => ({
+      ...prev,
+      mode: 'omr',
+      omr,
+      updatedAt: new Date().toISOString(),
+    }));
+    setPaperMode('omr');
+  };
+
+  const handleReset = () => {
+    if (confirm('Reset the entire paper? Unsaved changes will be cleared.')) {
+      setTemplate(DEFAULT_TEMPLATE);
+      setRawText('');
+      const resetPaper: ExamPaper = {
+        id: `paper_${Date.now()}`,
+        mode: paperMode,
+        title: DEFAULT_TEMPLATE.examTitle,
+        template: DEFAULT_TEMPLATE,
+        sections: [
+          {
+            id: 'sec_1',
+            title: 'SECTION A',
+            description: 'Answer all questions.',
+            questions: [],
+          },
+        ],
+        totalAllocatedMarks: 0,
+        updatedAt: new Date().toISOString(),
+      };
+      setPaper(resetPaper);
+      setHasSavedDraft(false);
+      setCurrentStep(0);
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem('examcrafter_current_paper');
+    }
+  };
+
+  const handleLoadPreset = (presetType: 'science' | 'math' | 'hindi') => {
+    let presetText = SAMPLE_SCIENCE_RAW_TEXT;
+    let newTemplate: ExamTemplate = { ...DEFAULT_TEMPLATE };
+
+    if (presetType === 'math') {
+      presetText = SAMPLE_MATH_RAW_TEXT;
+      newTemplate = {
+        ...DEFAULT_TEMPLATE,
+        examTitle: 'ANNUAL MATHEMATICS EXAMINATION (2026 - 2027)',
+        metadata: {
+          ...DEFAULT_TEMPLATE.metadata,
+          subject: 'MATHEMATICS',
+          gradeClass: 'CLASS X',
+          maxMarks: 15,
+        },
+      };
+    } else if (presetType === 'hindi') {
+      presetText = SAMPLE_HINDI_BILINGUAL_RAW_TEXT;
+      newTemplate = {
+        ...DEFAULT_TEMPLATE,
+        examTitle: 'वार्षिक परीक्षा / ANNUAL EXAMINATION (2026 - 2027)',
+        metadata: {
+          ...DEFAULT_TEMPLATE.metadata,
+          subject: 'सामाजिक विज्ञान / SOCIAL SCIENCE',
+          gradeClass: 'कक्षा 10 / CLASS 10',
+          maxMarks: 6,
+        },
+        styling: {
+          ...DEFAULT_TEMPLATE.styling,
+          fontFamily: 'hindi',
+        },
+      };
+    }
+
+    setRawText(presetText);
+    setTemplate(newTemplate);
+    const parsedSections = parsePastedExamText(presetText);
+    const marksSum = parsedSections.reduce(
+      (sum, sec) =>
+        sum +
+        sec.questions.reduce((qSum, q) => qSum + (q.marks !== undefined ? q.marks : 0), 0),
+      0
+    );
+
+    setPaper({
+      id: `paper_${Date.now()}`,
+      mode: paperMode,
+      title: newTemplate.examTitle,
+      template: newTemplate,
+      sections: parsedSections,
+      totalAllocatedMarks: marksSum,
+      updatedAt: new Date().toISOString(),
+    });
+    setCurrentStep(3);
+  };
+
+  const isSplitView = currentStep === 3;
+
+  return (
+    <div
+      className={`min-h-screen bg-[#f2efe9] flex flex-col ${
+        isSplitView ? 'lg:h-screen lg:overflow-hidden' : ''
+      }`}
+    >
+      <Navbar
+        currentStep={currentStep}
+        paperMode={paperMode}
+        onSelectStep={setCurrentStep}
+        onSwitchMode={() => setCurrentStep(0)}
+        onReset={handleReset}
+        onLoadPreset={handleLoadPreset}
+      />
+
+      <main
+        className={`flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 print-reset ${
+          isSplitView
+            ? 'py-3 sm:py-3.5 lg:min-h-0 lg:overflow-hidden flex flex-col'
+            : 'py-4 sm:py-7'
+        }`}
+      >
+        {currentStep === 0 && (
+          <Step0ModePicker
+            hasSavedDraft={hasSavedDraft}
+            savedTitle={paper.template.institution.name || paper.title}
+            savedMode={paperMode}
+            onSelectMode={handleSelectMode}
+            onResumeDraft={handleResumeDraft}
+            onLoadPreset={handleLoadPreset}
+          />
+        )}
+
+        {currentStep === 1 && (
+          <Step1TemplateBuilder
+            template={template}
+            onChange={handleTemplateChange}
+            onNext={() => setCurrentStep(2)}
+          />
+        )}
+
+        {currentStep === 2 && (
+          <Step2PasteParser
+            onParsed={handleQuestionsParsed}
+            initialRawText={rawText}
+            onBack={() => setCurrentStep(1)}
+          />
+        )}
+
+        {currentStep === 3 && (
+          <Step3Editor
+            paper={paper}
+            onChange={setPaper}
+            onNext={() => setCurrentStep(4)}
+            onBack={() => setCurrentStep(2)}
+          />
+        )}
+
+        {currentStep === 4 && (
+          <Step4Export
+            paper={paper}
+            onBack={() => setCurrentStep(3)}
+            onGoToOmr={() => {
+              setPaperMode('omr');
+              setCurrentStep(5);
+            }}
+          />
+        )}
+
+        {currentStep === 5 && (
+          <Step5OmrStudio
+            paper={paper}
+            onUpdateOmrConfig={handleUpdateOmrConfig}
+            onBack={() => setCurrentStep(4)}
+          />
+        )}
+      </main>
+    </div>
+  );
+}
