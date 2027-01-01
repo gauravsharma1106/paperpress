@@ -9,6 +9,9 @@ export type McqLayout = 'inline' | 'two-column' | 'vertical';
 export type DifficultyLevel = 'easy' | 'medium' | 'hard';
 export type PaperSetCode = 'A' | 'B' | 'C' | 'D';
 export type AnswerSpaceStyle = 'lines' | 'blank' | 'grid';
+export type SheetOrientation = 'portrait' | 'landscape';
+export type TwoUpArrangement = 'side-by-side' | 'top-bottom';
+export type TwoUpContentMode = 'duplicate' | 'consecutive';
 
 /** Direct visual positioning/sizing overrides edited right on the live preview */
 export interface ElementOverride {
@@ -92,15 +95,29 @@ export interface ExamTemplate {
     watermarkOpacity: number;
     /** High-contrast pure B&W photocopy-safe print mode */
     lowInkMode?: boolean;
-    /** Render 2 compact copies per sheet for short quizzes */
+    /** Render 2 compact pages per sheet */
     halfSheetMode?: boolean;
+    /** Output sheet orientation (portrait / vertical or landscape / horizontal) */
+    sheetOrientation?: SheetOrientation;
+    /** Arrangement when 2 pages per sheet is active */
+    twoUpArrangement?: TwoUpArrangement;
+    /** Duplicate same page twice (cut into half-sheets) or place consecutive pages together */
+    twoUpContentMode?: TwoUpContentMode;
     /** One-click answer space below each question so students can write on the paper */
     answerSpaceEnabled?: boolean;
-    /** Number of ruled lines / line units below each question */
+    /** Default number of ruled lines / line units below each question */
     answerSpaceLines?: number;
     /** Visual style of answer space */
     answerSpaceStyle?: AnswerSpaceStyle;
   };
+}
+
+/** Multi-level nested folder for organizing Question Bank (Class → Subject → Book → Chapter/Poem) */
+export interface QuestionBankFolder {
+  id: string;
+  name: string;
+  parentId: string | null;
+  createdAt: string;
 }
 
 export interface SavedQuestionBankItem {
@@ -110,6 +127,8 @@ export interface SavedQuestionBankItem {
   gradeClass: string;
   chapter: string;
   difficulty: DifficultyLevel;
+  /** Optional nested folder ID in QuestionBankFolder tree */
+  folderId?: string | null;
   savedAt: string;
 }
 

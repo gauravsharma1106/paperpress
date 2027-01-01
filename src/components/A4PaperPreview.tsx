@@ -3,7 +3,15 @@
 import React, { useMemo, useRef, useState, useEffect, useLayoutEffect } from 'react';
 import { ExamPaper, ExamSection, QuestionItem, ElementOverride } from '@/types/exam';
 import { MathRenderer } from './MathRenderer';
-import { RotateCcw, AlignLeft, AlignCenter, AlignRight } from 'lucide-react';
+import {
+  RotateCcw,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  AlignHorizontalJustifyCenter,
+  AlignVerticalJustifyCenter,
+  Rows3,
+} from 'lucide-react';
 
 export const A4_WIDTH_PX = 794;
 export const A4_HEIGHT_PX = 1123;
@@ -137,17 +145,33 @@ export interface InlineTextPatch {
   value: string;
 }
 
+interface GuideLine {
+  kind: 'v' | 'h';
+  pos: number; // in unscaled sheet pixels
+  label?: string;
+}
+
+interface GapGuide {
+  x: number;
+  y1: number;
+  y2: number;
+  gapPx: number;
+}
+
 interface A4PaperPreviewProps {
   paper: ExamPaper;
   scale?: 'fit' | number;
   maxFitScale?: number;
   showAnswerKey?: boolean;
   interactive?: boolean;
+  multiSelectMode?: boolean;
   activeScaleValue?: number;
-  onUpdateOverride?: (elementId: string, override: ElementOverride | null) => void;
+  onCommitOverrides?: (nextOverrides: Record<string, ElementOverride>) => void;
+  onUpdateQuestionAnswerLines?: (sectionId: string, questionId: string, lines: number) => void;
   onInlineTextEdit?: (patch: InlineTextPatch) => void;
   onPageCountChange?: (count: number) => void;
   onFitScaleChange?: (fitScale: number) => void;
+  onSelectionChange?: (ids: string[]) => void;
   exportContainerId?: string;
 }
 
@@ -157,17 +181,22 @@ const getPaddingPx = (margins: ExamPaper['template']['styling']['margins']) => {
   return { top: 48, bottom: 52, x: 52 };
 };
 
+const SNAP_TOL = 6;
+
 export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
   paper,
   scale = 'fit',
   maxFitScale = 1,
   showAnswerKey = false,
   interactive = false,
+  multiSelectMode = false,
   activeScaleValue = 1,
-  onUpdateOverride,
+  onCommitOverrides,
+  onUpdateQuestionAnswerLines,
   onInlineTextEdit,
   onPageCountChange,
   onFitScaleChange,
+  onSelectionChange,
   exportContainerId = 'printable-exam-paper',
 }) => {
   const { template, sections, layoutOverrides = {} } = paper;
@@ -178,51 +207,214 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
   const footerHeight = 36;
   const usablePageHeight = pageDims.h - padding.top - padding.bottom - footerHeight;
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  // Draft overrides during live pointer drag so Undo/Redo pushes ONE clean snapshot on pointerup!
+  const [draftOverrides, setDraftOverrides] = useState<Record<string, ElementOverride> | null>(null);
+  const [activePageGuides, setActivePageGuides] = useState<{
+    pageIdx: number;
+    lines: GuideLine[];
+    gaps: GapGuide[];
+  } | null>(null);
+
+  const effectiveOverrides = draftOverrides || layoutOverrides;
+
+  const sheetRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const elementRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const dragRef = useRef<{
-    id: string;
+    primaryId: string;
+    pageIdx: number;
+    ids: string[];
     mode: 'move' | 'resize';
     startX: number;
     startY: number;
-    origDx: number;
-    origDy: number;
-    origWidthPct: number;
+    origOverrides: Record<string, ElementOverride>;
+    origRects: Record<string, { left: number; top: number; right: number; bottom: number; width: number; height: number; cx: number; cy: number }>;
+    siblingRects: Array<{ id: string; left: number; top: number; right: number; bottom: number; cx: number; cy: number }>;
+    latestDraft: Record<string, ElementOverride> | null;
   } | null>(null);
 
   useEffect(() => {
-    if (!interactive) setSelectedId(null);
+    if (!interactive) {
+      setSelectedIds([]);
+      setActivePageGuides(null);
+      setDraftOverrides(null);
+    }
   }, [interactive]);
 
-  // Global pointer drag & resize handler
   useEffect(() => {
-    if (!interactive || !onUpdateOverride) return;
+    onSelectionChange?.(selectedIds);
+  }, [selectedIds, onSelectionChange]);
+
+  const measureRectInSheet = (el: HTMLElement, sheet: HTMLElement, scaleVal: number) => {
+    const er = el.getBoundingClientRect();
+    const sr = sheet.getBoundingClientRect();
+    const s = Math.max(0.1, scaleVal);
+    const left = (er.left - sr.left) / s;
+    const top = (er.top - sr.top) / s;
+    const width = er.width / s;
+    const height = er.height / s;
+    return {
+      left,
+      top,
+      right: left + width,
+      bottom: top + height,
+      width,
+      height,
+      cx: left + width / 2,
+      cy: top + height / 2,
+    };
+  };
+
+  // Global pointer drag & resize with magnetic center/same-line/equal-spacing snap guides!
+  useEffect(() => {
+    if (!interactive || !onCommitOverrides) return;
 
     const handleMove = (e: PointerEvent) => {
       const drag = dragRef.current;
       if (!drag) return;
       const denom = Math.max(0.2, activeScaleValue);
-      const rawDx = (e.clientX - drag.startX) / denom;
-      const rawDy = (e.clientY - drag.startY) / denom;
+      let dx = (e.clientX - drag.startX) / denom;
+      let dy = (e.clientY - drag.startY) / denom;
 
-      const cur = layoutOverrides[drag.id] || {};
+      const lines: GuideLine[] = [];
+      const gaps: GapGuide[] = [];
+
       if (drag.mode === 'move') {
-        onUpdateOverride(drag.id, {
-          ...cur,
-          dx: Math.round(drag.origDx + rawDx),
-          dy: Math.round(drag.origDy + rawDy),
-        });
+        const primOrig = drag.origRects[drag.primaryId];
+        if (primOrig) {
+          const candLeft = primOrig.left + dx;
+          const candRight = primOrig.right + dx;
+          const candCx = primOrig.cx + dx;
+          const candTop = primOrig.top + dy;
+          const candBottom = primOrig.bottom + dy;
+          const candCy = primOrig.cy + dy;
+
+          // 1. Sheet Horizontal Center snap
+          const sheetCx = pageDims.w / 2;
+          if (Math.abs(candCx - sheetCx) <= SNAP_TOL) {
+            dx += sheetCx - candCx;
+            lines.push({ kind: 'v', pos: sheetCx, label: 'Center X' });
+          }
+
+          // 2. Sheet Vertical Center snap
+          const sheetCy = pageDims.h / 2;
+          if (Math.abs(candCy - sheetCy) <= SNAP_TOL) {
+            dy += sheetCy - candCy;
+            lines.push({ kind: 'h', pos: sheetCy, label: 'Center Y' });
+          }
+
+          // 3. Sibling alignment snaps (Center X, Left, Right, Same-Line Mid Y)
+          let snappedV = lines.some((l) => l.kind === 'v');
+          let snappedH = lines.some((l) => l.kind === 'h');
+
+          for (const sib of drag.siblingRects) {
+            if (!snappedV) {
+              if (Math.abs(candCx - sib.cx) <= SNAP_TOL) {
+                dx += sib.cx - candCx;
+                lines.push({ kind: 'v', pos: sib.cx, label: 'Align Center' });
+                snappedV = true;
+              } else if (Math.abs(candLeft - sib.left) <= SNAP_TOL) {
+                dx += sib.left - candLeft;
+                lines.push({ kind: 'v', pos: sib.left, label: 'Align Left' });
+                snappedV = true;
+              } else if (Math.abs(candRight - sib.right) <= SNAP_TOL) {
+                dx += sib.right - candRight;
+                lines.push({ kind: 'v', pos: sib.right, label: 'Align Right' });
+                snappedV = true;
+              }
+            }
+            if (!snappedH) {
+              if (Math.abs(candCy - sib.cy) <= SNAP_TOL) {
+                dy += sib.cy - candCy;
+                lines.push({ kind: 'h', pos: sib.cy, label: 'Same Line' });
+                snappedH = true;
+              } else if (Math.abs(candTop - sib.top) <= SNAP_TOL) {
+                dy += sib.top - candTop;
+                lines.push({ kind: 'h', pos: sib.top, label: 'Align Top' });
+                snappedH = true;
+              }
+            }
+          }
+
+          // 4. Equal-Spacing vertical gap guides (matches previous two sibling blocks!)
+          const above = drag.siblingRects
+            .filter((s) => s.bottom <= candTop + 4)
+            .sort((a, b) => a.top - b.top);
+
+          if (above.length >= 2) {
+            const p2 = above[above.length - 2];
+            const p1 = above[above.length - 1];
+            const prevGap = Math.round(p1.top - p2.bottom);
+            const curGap = candTop - p1.bottom;
+            if (prevGap >= 0 && Math.abs(curGap - prevGap) <= SNAP_TOL + 2) {
+              if (!snappedH) {
+                dy += prevGap - curGap;
+                snappedH = true;
+              }
+              const guideX = Math.max(24, Math.min(pageDims.w - 24, p1.cx));
+              gaps.push({ x: guideX, y1: p2.bottom, y2: p1.top, gapPx: prevGap });
+              gaps.push({ x: guideX, y1: p1.bottom, y2: p1.bottom + prevGap, gapPx: prevGap });
+            }
+          }
+
+          // Also check gap against elements BELOW if none above matched
+          if (gaps.length === 0) {
+            const below = drag.siblingRects
+              .filter((s) => s.top >= candBottom - 4)
+              .sort((a, b) => a.top - b.top);
+            if (above.length >= 1 && below.length >= 1) {
+              const pAbove = above[above.length - 1];
+              const pBelow = below[0];
+              const midTargetTop = pAbove.bottom + (pBelow.top - pAbove.bottom - primOrig.height) / 2;
+              if (Math.abs(candTop - midTargetTop) <= SNAP_TOL + 2) {
+                if (!snappedH) {
+                  dy += midTargetTop - candTop;
+                  snappedH = true;
+                }
+                const eqGap = Math.round((pBelow.top - pAbove.bottom - primOrig.height) / 2);
+                const guideX = Math.max(24, Math.min(pageDims.w - 24, primOrig.cx));
+                gaps.push({ x: guideX, y1: pAbove.bottom, y2: pAbove.bottom + eqGap, gapPx: eqGap });
+                gaps.push({ x: guideX, y1: pBelow.top - eqGap, y2: pBelow.top, gapPx: eqGap });
+              }
+            }
+          }
+        }
+
+        const nextAll: Record<string, ElementOverride> = { ...drag.origOverrides };
+        for (const id of drag.ids) {
+          const cur = drag.origOverrides[id] || {};
+          nextAll[id] = {
+            ...cur,
+            dx: Math.round((cur.dx || 0) + dx),
+            dy: Math.round((cur.dy || 0) + dy),
+          };
+        }
+        drag.latestDraft = nextAll;
+        setDraftOverrides(nextAll);
+        setActivePageGuides({ pageIdx: drag.pageIdx, lines, gaps });
       } else {
-        const deltaPct = (rawDx / contentWidth) * 100;
-        const nextWidth = Math.max(35, Math.min(100, Math.round(drag.origWidthPct + deltaPct)));
-        onUpdateOverride(drag.id, {
-          ...cur,
-          widthPct: nextWidth,
-        });
+        // Resize width simultaneously for all selected elements
+        const deltaPct = (dx / contentWidth) * 100;
+        const nextAll: Record<string, ElementOverride> = { ...drag.origOverrides };
+        for (const id of drag.ids) {
+          const cur = drag.origOverrides[id] || {};
+          const nextWidth = Math.max(30, Math.min(100, Math.round((cur.widthPct || 100) + deltaPct)));
+          nextAll[id] = { ...cur, widthPct: nextWidth };
+        }
+        drag.latestDraft = nextAll;
+        setDraftOverrides(nextAll);
+        setActivePageGuides(null);
       }
     };
 
     const handleUp = () => {
+      const drag = dragRef.current;
       dragRef.current = null;
+      setActivePageGuides(null);
+      if (drag?.latestDraft) {
+        onCommitOverrides(drag.latestDraft);
+      }
+      setDraftOverrides(null);
     };
 
     window.addEventListener('pointermove', handleMove);
@@ -233,27 +425,167 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
       window.removeEventListener('pointerup', handleUp);
       window.removeEventListener('pointercancel', handleUp);
     };
-  }, [interactive, activeScaleValue, contentWidth, layoutOverrides, onUpdateOverride]);
+  }, [interactive, activeScaleValue, contentWidth, pageDims.w, pageDims.h, onCommitOverrides]);
 
   const beginDrag = (
     e: React.PointerEvent,
     id: string,
+    pageIdx: number,
     mode: 'move' | 'resize'
   ) => {
-    if (!interactive || !onUpdateOverride) return;
+    if (!interactive || !onCommitOverrides) return;
     if ((e.target as HTMLElement).isContentEditable) return;
     e.stopPropagation();
-    setSelectedId(id);
-    const cur = layoutOverrides[id] || {};
+
+    const isToggleKey = e.shiftKey || multiSelectMode;
+    let nextSelected: string[];
+    if (mode === 'resize') {
+      nextSelected = selectedIds.includes(id) ? selectedIds : [id];
+    } else if (isToggleKey) {
+      nextSelected = selectedIds.includes(id)
+        ? selectedIds.filter((x) => x !== id)
+        : [...selectedIds, id];
+      setSelectedIds(nextSelected);
+      if (!nextSelected.includes(id)) return;
+    } else {
+      nextSelected = selectedIds.includes(id) && selectedIds.length > 1 ? selectedIds : [id];
+      setSelectedIds(nextSelected);
+    }
+
+    const sheet = sheetRefs.current[pageIdx];
+    const origRects: Record<
+      string,
+      { left: number; top: number; right: number; bottom: number; width: number; height: number; cx: number; cy: number }
+    > = {};
+    const siblingRects: Array<{
+      id: string;
+      left: number;
+      top: number;
+      right: number;
+      bottom: number;
+      cx: number;
+      cy: number;
+    }> = [];
+
+    if (sheet) {
+      Object.entries(elementRefs.current).forEach(([elId, el]) => {
+        if (!el || !sheet.contains(el)) return;
+        const rect = measureRectInSheet(el, sheet, activeScaleValue);
+        if (nextSelected.includes(elId)) {
+          origRects[elId] = rect;
+        } else {
+          siblingRects.push({
+            id: elId,
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+            cx: rect.cx,
+            cy: rect.cy,
+          });
+        }
+      });
+    }
+
     dragRef.current = {
-      id,
+      primaryId: id,
+      pageIdx,
+      ids: nextSelected,
       mode,
       startX: e.clientX,
       startY: e.clientY,
-      origDx: cur.dx || 0,
-      origDy: cur.dy || 0,
-      origWidthPct: cur.widthPct || 100,
+      origOverrides: { ...layoutOverrides },
+      origRects,
+      siblingRects,
+      latestDraft: null,
     };
+  };
+
+  // Group / single quick actions from the floating inspector
+  const applyToSelected = (fn: (cur: ElementOverride, id: string) => ElementOverride | null) => {
+    if (!onCommitOverrides || selectedIds.length === 0) return;
+    const next: Record<string, ElementOverride> = { ...layoutOverrides };
+    for (const id of selectedIds) {
+      const updated = fn(next[id] || {}, id);
+      if (updated === null) delete next[id];
+      else next[id] = updated;
+    }
+    onCommitOverrides(next);
+  };
+
+  const centerSelectedHorizontally = (pageIdx: number) => {
+    const sheet = sheetRefs.current[pageIdx];
+    if (!sheet || !onCommitOverrides) return;
+    const next: Record<string, ElementOverride> = { ...layoutOverrides };
+    const sheetCx = pageDims.w / 2;
+    for (const id of selectedIds) {
+      const el = elementRefs.current[id];
+      if (!el || !sheet.contains(el)) continue;
+      const rect = measureRectInSheet(el, sheet, activeScaleValue);
+      const cur = next[id] || {};
+      next[id] = {
+        ...cur,
+        dx: Math.round((cur.dx || 0) + (sheetCx - rect.cx)),
+      };
+    }
+    onCommitOverrides(next);
+  };
+
+  const alignSelectedSameLine = (pageIdx: number) => {
+    const sheet = sheetRefs.current[pageIdx];
+    if (!sheet || !onCommitOverrides || selectedIds.length < 2) return;
+    const rects = selectedIds
+      .map((id) => {
+        const el = elementRefs.current[id];
+        return el && sheet.contains(el)
+          ? { id, rect: measureRectInSheet(el, sheet, activeScaleValue) }
+          : null;
+      })
+      .filter(Boolean) as Array<{ id: string; rect: ReturnType<typeof measureRectInSheet> }>;
+    if (rects.length < 2) return;
+    const targetCy = rects[0].rect.cy;
+    const next: Record<string, ElementOverride> = { ...layoutOverrides };
+    for (const item of rects) {
+      const cur = next[item.id] || {};
+      next[item.id] = {
+        ...cur,
+        dy: Math.round((cur.dy || 0) + (targetCy - item.rect.cy)),
+      };
+    }
+    onCommitOverrides(next);
+  };
+
+  const distributeSelectedEqualGap = (pageIdx: number) => {
+    const sheet = sheetRefs.current[pageIdx];
+    if (!sheet || !onCommitOverrides || selectedIds.length < 3) return;
+    const items = selectedIds
+      .map((id) => {
+        const el = elementRefs.current[id];
+        return el && sheet.contains(el)
+          ? { id, rect: measureRectInSheet(el, sheet, activeScaleValue) }
+          : null;
+      })
+      .filter(Boolean) as Array<{ id: string; rect: ReturnType<typeof measureRectInSheet> }>;
+    if (items.length < 3) return;
+    items.sort((a, b) => a.rect.top - b.rect.top);
+
+    const firstTop = items[0].rect.top;
+    const lastBottom = items[items.length - 1].rect.bottom;
+    const totalHeights = items.reduce((s, x) => s + x.rect.height, 0);
+    const equalGap = (lastBottom - firstTop - totalHeights) / (items.length - 1);
+
+    const next: Record<string, ElementOverride> = { ...layoutOverrides };
+    let cursorY = firstTop;
+    for (const item of items) {
+      const cur = next[item.id] || {};
+      const deltaY = cursorY - item.rect.top;
+      next[item.id] = {
+        ...cur,
+        dy: Math.round((cur.dy || 0) + deltaY),
+      };
+      cursorY += item.rect.height + equalGap;
+    }
+    onCommitOverrides(next);
   };
 
   const fontFamilyCss =
@@ -266,11 +598,9 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
   const baseFontSizePx =
     template.styling.fontSize === 'sm' ? 12.5 : template.styling.fontSize === 'lg' ? 15.5 : 13.5;
 
-  // Flatten visible sections + questions into ordered printable blocks
   const blocks: FlowBlock[] = useMemo(() => {
     const list: FlowBlock[] = [];
     for (const sec of sections) {
-      // Respect hideTitle or empty title so user can completely hide sections on paper
       if (!sec.hideTitle && sec.title.trim()) {
         list.push({
           kind: 'section-header',
@@ -355,7 +685,7 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
   }, [blocks, usablePageHeight, template, showAnswerKey, onPageCountChange]);
 
   const getOverrideStyle = (id: string): React.CSSProperties => {
-    const ov = layoutOverrides[id];
+    const ov = effectiveOverrides[id];
     if (!ov) return {};
     const style: React.CSSProperties = {};
     if (ov.dx || ov.dy) {
@@ -373,14 +703,21 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
     return style;
   };
 
-  /** Wraps any printable block so it becomes draggable/resizable in interactive Move mode */
+  const getCurrentAnswerLines = (q: QuestionItem) => {
+    if (q.answerLines !== undefined) return q.answerLines;
+    return template.styling.answerSpaceEnabled ? template.styling.answerSpaceLines ?? 3 : 0;
+  };
+
   const wrapEditable = (
     elementId: string,
+    pageIdx: number,
     children: React.ReactNode,
+    questionMeta?: { sectionId: string; q: QuestionItem },
     extraClass = ''
   ) => {
-    const ov = layoutOverrides[elementId];
-    const isSelected = interactive && selectedId === elementId;
+    const isSelected = interactive && selectedIds.includes(elementId);
+    const isPrimary = interactive && selectedIds[0] === elementId;
+    const ov = effectiveOverrides[elementId];
     const style = getOverrideStyle(elementId);
 
     if (!interactive) {
@@ -393,10 +730,16 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
 
     return (
       <div
-        onPointerDown={(e) => beginDrag(e, elementId, 'move')}
+        ref={(el) => {
+          elementRefs.current[elementId] = el;
+        }}
+        onPointerDown={(e) => beginDrag(e, elementId, pageIdx, 'move')}
         onClick={(e) => {
           e.stopPropagation();
-          setSelectedId(elementId);
+          if (e.shiftKey || multiSelectMode) return;
+          if (!selectedIds.includes(elementId)) {
+            setSelectedIds([elementId]);
+          }
         }}
         style={{
           ...style,
@@ -411,52 +754,57 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
       >
         {children}
 
-        {/* Right-edge resize handle */}
+        {/* Right-edge resize handle (resizes ALL selected!) */}
         {isSelected && (
           <div
-            onPointerDown={(e) => beginDrag(e, elementId, 'resize')}
-            title="Drag to resize width"
+            onPointerDown={(e) => beginDrag(e, elementId, pageIdx, 'resize')}
+            title="Drag to resize width (resizes all selected)"
             className="print:hidden absolute top-1/2 -right-2.5 -translate-y-1/2 w-2.5 h-8 rounded-full bg-[#1b365d] border-2 border-white shadow cursor-ew-resize"
           />
         )}
 
-        {/* Selected element floating micro-inspector */}
-        {isSelected && onUpdateOverride && (
+        {/* Primary selection floating micro-inspector */}
+        {isPrimary && onCommitOverrides && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
-            className="print:hidden absolute -top-9 left-0 flex items-center gap-1 px-1.5 py-1 rounded bg-[#1c1917] text-white text-[10px] shadow-lg whitespace-nowrap z-50"
+            className="print:hidden absolute -top-10 left-0 flex items-center gap-0.5 px-1.5 py-1 rounded-md bg-[#1c1917] text-white text-[10px] shadow-xl whitespace-nowrap z-50"
           >
+            {selectedIds.length > 1 && (
+              <span className="px-1.5 py-0.5 mr-0.5 rounded bg-[#b44c2a] font-bold">
+                {selectedIds.length} sel
+              </span>
+            )}
             <button
               type="button"
               onClick={() =>
-                onUpdateOverride(elementId, {
-                  ...(ov || {}),
-                  fontSizeScale: Math.max(0.7, Math.round(((ov?.fontSizeScale || 1) - 0.1) * 10) / 10),
-                })
+                applyToSelected((cur) => ({
+                  ...cur,
+                  fontSizeScale: Math.max(0.7, Math.round(((cur.fontSizeScale || 1) - 0.1) * 10) / 10),
+                }))
               }
               className="px-1.5 py-0.5 rounded hover:bg-white/15 font-semibold"
-              title="Smaller font"
+              title="Decrease font size"
             >
               A−
             </button>
             <button
               type="button"
               onClick={() =>
-                onUpdateOverride(elementId, {
-                  ...(ov || {}),
-                  fontSizeScale: Math.min(1.6, Math.round(((ov?.fontSizeScale || 1) + 0.1) * 10) / 10),
-                })
+                applyToSelected((cur) => ({
+                  ...cur,
+                  fontSizeScale: Math.min(1.6, Math.round(((cur.fontSizeScale || 1) + 0.1) * 10) / 10),
+                }))
               }
               className="px-1.5 py-0.5 rounded hover:bg-white/15 font-semibold"
-              title="Larger font"
+              title="Increase font size"
             >
               A+
             </button>
             <span className="w-px h-3 bg-white/20 mx-0.5" />
             <button
               type="button"
-              onClick={() => onUpdateOverride(elementId, { ...(ov || {}), textAlign: 'left' })}
+              onClick={() => applyToSelected((cur) => ({ ...cur, textAlign: 'left' }))}
               className={`p-0.5 rounded hover:bg-white/15 ${ov?.textAlign === 'left' ? 'bg-white/20' : ''}`}
               title="Align left"
             >
@@ -464,7 +812,7 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onUpdateOverride(elementId, { ...(ov || {}), textAlign: 'center' })}
+              onClick={() => applyToSelected((cur) => ({ ...cur, textAlign: 'center' }))}
               className={`p-0.5 rounded hover:bg-white/15 ${ov?.textAlign === 'center' ? 'bg-white/20' : ''}`}
               title="Align center"
             >
@@ -472,7 +820,7 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onUpdateOverride(elementId, { ...(ov || {}), textAlign: 'right' })}
+              onClick={() => applyToSelected((cur) => ({ ...cur, textAlign: 'right' }))}
               className={`p-0.5 rounded hover:bg-white/15 ${ov?.textAlign === 'right' ? 'bg-white/20' : ''}`}
               title="Align right"
             >
@@ -481,9 +829,74 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
             <span className="w-px h-3 bg-white/20 mx-0.5" />
             <button
               type="button"
-              onClick={() => onUpdateOverride(elementId, null)}
+              onClick={() => centerSelectedHorizontally(pageIdx)}
+              className="p-0.5 rounded hover:bg-white/15"
+              title="Center horizontally on page"
+            >
+              <AlignHorizontalJustifyCenter className="w-3 h-3" />
+            </button>
+            {selectedIds.length >= 2 && (
+              <button
+                type="button"
+                onClick={() => alignSelectedSameLine(pageIdx)}
+                className="p-0.5 rounded hover:bg-white/15"
+                title="Align selected onto the same horizontal line"
+              >
+                <AlignVerticalJustifyCenter className="w-3 h-3" />
+              </button>
+            )}
+            {selectedIds.length >= 3 && (
+              <button
+                type="button"
+                onClick={() => distributeSelectedEqualGap(pageIdx)}
+                className="p-0.5 rounded hover:bg-white/15"
+                title="Distribute equal vertical spacing between selected"
+              >
+                <Rows3 className="w-3 h-3" />
+              </button>
+            )}
+            {questionMeta && onUpdateQuestionAnswerLines && selectedIds.length === 1 && (
+              <>
+                <span className="w-px h-3 bg-white/20 mx-0.5" />
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateQuestionAnswerLines(
+                      questionMeta.sectionId,
+                      questionMeta.q.id,
+                      Math.max(0, getCurrentAnswerLines(questionMeta.q) - 1)
+                    )
+                  }
+                  className="px-1 py-0.5 rounded hover:bg-white/15"
+                  title="Fewer answer lines for this question"
+                >
+                  L−
+                </button>
+                <span className="text-[9px] text-white/75 tabular-nums">
+                  {getCurrentAnswerLines(questionMeta.q)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateQuestionAnswerLines(
+                      questionMeta.sectionId,
+                      questionMeta.q.id,
+                      Math.min(14, getCurrentAnswerLines(questionMeta.q) + 1)
+                    )
+                  }
+                  className="px-1 py-0.5 rounded hover:bg-white/15"
+                  title="More answer lines for this question"
+                >
+                  L+
+                </button>
+              </>
+            )}
+            <span className="w-px h-3 bg-white/20 mx-0.5" />
+            <button
+              type="button"
+              onClick={() => applyToSelected(() => null)}
               className="p-0.5 rounded hover:bg-red-500/80"
-              title="Reset position & size"
+              title="Reset selected"
             >
               <RotateCcw className="w-3 h-3" />
             </button>
@@ -493,16 +906,8 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
     );
   };
 
-  /** Renders ruled lines, blank box, or dot-grid space beneath a question */
   const renderAnswerSpace = (q: QuestionItem) => {
-    const globalEnabled = Boolean(template.styling.answerSpaceEnabled);
-    const lines =
-      q.answerLines !== undefined
-        ? q.answerLines
-        : globalEnabled
-        ? template.styling.answerSpaceLines ?? 3
-        : 0;
-
+    const lines = getCurrentAnswerLines(q);
     if (!lines || lines <= 0) return null;
     const styleKind = template.styling.answerSpaceStyle || 'lines';
     const lineHeightPx = 28;
@@ -533,7 +938,6 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
       );
     }
 
-    // Default: crisp ruled lines
     return (
       <div className="mt-2 ml-6">
         {Array.from({ length: lines }).map((_, idx) => (
@@ -623,7 +1027,6 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
           )}
       </div>
 
-      {/* Metadata Bar */}
       <div className="grid grid-cols-2 text-[12.5px] font-semibold pt-2 border-t border-neutral-300 mt-1">
         <div className="text-left space-y-0.5">
           <div>
@@ -647,7 +1050,6 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
         </div>
       </div>
 
-      {/* Student Roll / Name Box */}
       {template.metadata.showStudentDetailsBox && (
         <div className="mt-2.5 pt-2 border-t border-dashed border-neutral-400 flex items-center justify-between gap-4 text-[11.5px] text-neutral-800">
           <div className="flex items-center gap-1.5 flex-1 min-w-0">
@@ -663,7 +1065,6 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
         </div>
       )}
 
-      {/* General Instructions — ONLY shown when user explicitly ticks showInstructions */}
       {Boolean(template.metadata.showInstructions) &&
         template.instructions &&
         template.instructions.length > 0 && (
@@ -839,7 +1240,6 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
               </div>
             )}
 
-            {/* Answer-on-paper spacing */}
             {renderAnswerSpace(q)}
 
             {showAnswerKey && q.answerHint && (
@@ -865,7 +1265,7 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
       id={exportContainerId}
       className="flex flex-col gap-6 w-fit min-w-full mx-auto print-reset"
       onClick={() => {
-        if (interactive) setSelectedId(null);
+        if (interactive) setSelectedIds([]);
       }}
     >
       {/* Hidden offscreen measurer matching exact printable content width */}
@@ -906,6 +1306,7 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
         const isFirst = pageIdx === 0;
         const isLast = pageIdx === pages.length - 1;
         const pageNum = pageIdx + 1;
+        const showGuidesHere = interactive && activePageGuides?.pageIdx === pageIdx;
 
         return (
           <ScaledSheet
@@ -920,6 +1321,9 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
             pageLabel={pages.length > 1 ? `Page ${pageNum} of ${pages.length}` : 'Page 1 of 1'}
           >
             <div
+              ref={(el) => {
+                sheetRefs.current[pageIdx] = el;
+              }}
               className="a4-sheet"
               style={{
                 width: `${pageDims.w}px`,
@@ -932,7 +1336,59 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
                 fontSize: `${baseFontSizePx}px`,
               }}
             >
-              {/* Per-page watermark (respects live opacity slider & Low-Ink mode) */}
+              {/* Subtle permanent center crosshair when dragging in Edit mode */}
+              {interactive && activePageGuides?.pageIdx === pageIdx && (
+                <div className="print:hidden pointer-events-none absolute inset-0 z-50">
+                  {activePageGuides.lines.map((line, i) =>
+                    line.kind === 'v' ? (
+                      <div
+                        key={`vl-${i}`}
+                        style={{ left: `${line.pos}px` }}
+                        className="absolute top-0 bottom-0 w-px border-l border-dashed border-[#e11d48]"
+                      >
+                        {line.label && (
+                          <span className="absolute top-2 left-1 px-1 py-0.5 rounded bg-[#e11d48] text-white text-[9px] font-bold">
+                            {line.label}
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <div
+                        key={`hl-${i}`}
+                        style={{ top: `${line.pos}px` }}
+                        className="absolute left-0 right-0 h-px border-t border-dashed border-[#e11d48]"
+                      >
+                        {line.label && (
+                          <span className="absolute left-2 -top-4 px-1 py-0.5 rounded bg-[#e11d48] text-white text-[9px] font-bold">
+                            {line.label}
+                          </span>
+                        )}
+                      </div>
+                    )
+                  )}
+
+                  {/* Equal-spacing gap measurement bars */}
+                  {activePageGuides.gaps.map((g, gi) => (
+                    <div
+                      key={`gap-${gi}`}
+                      style={{
+                        left: `${g.x}px`,
+                        top: `${g.y1}px`,
+                        height: `${Math.max(2, g.y2 - g.y1)}px`,
+                      }}
+                      className="absolute w-px bg-[#b44c2a]"
+                    >
+                      <div className="w-3 h-px bg-[#b44c2a] -ml-[5.5px]" />
+                      <div className="w-3 h-px bg-[#b44c2a] -ml-[5.5px] absolute bottom-0" />
+                      <span className="absolute top-1/2 left-2 -translate-y-1/2 px-1 py-0.5 rounded bg-[#b44c2a] text-white text-[9px] font-bold tabular-nums">
+                        {g.gapPx}px
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Per-page watermark */}
               {template.styling.watermarkText &&
                 !lowInk &&
                 (template.styling.watermarkOpacity ?? 0.08) > 0 && (
@@ -954,10 +1410,13 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
                   </div>
                 )}
 
+              {/* Unused guide flag silence lint */}
+              {showGuidesHere && null}
+
               {/* Page body */}
               <div className="relative z-10 h-full flex flex-col">
                 {isFirst ? (
-                  wrapEditable('header', renderHeader())
+                  wrapEditable('header', pageIdx, renderHeader())
                 ) : (
                   <div className="flex items-center justify-between text-[10.5px] text-neutral-600 border-b border-neutral-300 pb-1.5 mb-4">
                     <span className="font-semibold uppercase tracking-wide">
@@ -974,13 +1433,21 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
                 >
                   {pageBlocks.map((block) => (
                     <React.Fragment key={block.key}>
-                      {wrapEditable(block.elementId, renderBlockContent(block))}
+                      {wrapEditable(
+                        block.elementId,
+                        pageIdx,
+                        renderBlockContent(block),
+                        block.kind === 'question'
+                          ? { sectionId: block.sectionId, q: block.question }
+                          : undefined
+                      )}
                     </React.Fragment>
                   ))}
 
                   {isLast &&
                     wrapEditable(
                       'end-marker',
+                      pageIdx,
                       <div className="text-center mt-5 pt-2.5 border-t border-neutral-400 text-[11px] text-neutral-700 font-bold uppercase tracking-widest">
                         *** End of Question Paper ***
                       </div>

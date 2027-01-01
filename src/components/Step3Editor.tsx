@@ -13,6 +13,7 @@ import { A4PaperPreview, InlineTextPatch } from './A4PaperPreview';
 import { ZoomablePreviewViewport } from './ZoomablePreviewViewport';
 import { MathRenderer } from './MathRenderer';
 import { QuestionBankModal } from './QuestionBankModal';
+import { SaveToFolderModal } from './SaveToFolderModal';
 import { addQuestionToBank, addQuestionsBatchToBank } from '@/lib/storage';
 import { checkPaperHealth } from '@/lib/paper-health';
 import { renumberSections } from '@/lib/set-shuffler';
@@ -46,6 +47,7 @@ import {
   RotateCcw,
   SlidersHorizontal,
   PenLine,
+  MousePointerClick,
 } from 'lucide-react';
 
 interface Step3EditorProps {
@@ -74,11 +76,18 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
   const [fitScale, setFitScale] = useState<number>(0.65);
   const [showAnswerKeyInPreview, setShowAnswerKeyInPreview] = useState<boolean>(false);
   const [interactiveEdit, setInteractiveEdit] = useState<boolean>(false);
+  const [multiSelectMode, setMultiSelectMode] = useState<boolean>(false);
+  const [selectedLayoutCount, setSelectedLayoutCount] = useState<number>(0);
   const [controlsDrawerOpen, setControlsDrawerOpen] = useState<boolean>(false);
   const [activeSectionId, setActiveSectionId] = useState<string>(paper.sections[0]?.id || '');
   const [pageCount, setPageCount] = useState<number>(1);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [bankOpen, setBankOpen] = useState<boolean>(false);
+  const [saveFolderTarget, setSaveFolderTarget] = useState<{
+    questions: QuestionItem[];
+    label: string;
+    singleId?: string;
+  } | null>(null);
   const [healthOpen, setHealthOpen] = useState<boolean>(false);
   const [savedNoticeId, setSavedNoticeId] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -205,22 +214,55 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
     });
   };
 
-  const handleUpdateOverride = useCallback(
-    (elementId: string, override: ElementOverride | null) => {
-      const next = { ...(paper.layoutOverrides || {}) };
-      if (override === null) {
-        delete next[elementId];
-      } else {
-        next[elementId] = override;
-      }
+  const handleCommitOverrides = useCallback(
+    (nextOverrides: Record<string, ElementOverride>) => {
       onChange({
         ...paper,
-        layoutOverrides: next,
+        layoutOverrides: nextOverrides,
         updatedAt: new Date().toISOString(),
       });
     },
     [paper, onChange]
   );
+
+  const handleUpdateQuestionAnswerLines = useCallback(
+    (sectionId: string, questionId: string, lines: number) => {
+      updateSections(
+        paper.sections.map((s) =>
+          s.id === sectionId
+            ? {
+                ...s,
+                questions: s.questions.map((q) =>
+                  q.id === questionId ? { ...q, answerLines: lines } : q
+                ),
+              }
+            : s
+        )
+      );
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [paper, onChange]
+  );
+
+  const applyAnswerLinesToAll = (lines: number) => {
+    onChange({
+      ...paper,
+      template: {
+        ...paper.template,
+        styling: {
+          ...paper.template.styling,
+          answerSpaceEnabled: lines > 0,
+          answerSpaceLines: Math.max(1, lines),
+        },
+      },
+      sections: paper.sections.map((s) => ({
+        ...s,
+        questions: s.questions.map((q) => ({ ...q, answerLines: undefined })),
+      })),
+      updatedAt: new Date().toISOString(),
+    });
+    showToast(`Applied ${lines} answer lines to all questions`);
+  };
 
   const handleResetAllOverrides = () => {
     onChange({
@@ -383,14 +425,11 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
   };
 
   const saveQuestionToBank = (q: QuestionItem) => {
-    addQuestionToBank(q, {
-      subject: paper.template.metadata.subject,
-      gradeClass: paper.template.metadata.gradeClass,
-      chapter: q.chapter || 'General',
-      difficulty: q.difficulty || 'medium',
+    setSaveFolderTarget({
+      questions: [q],
+      label: `Save Q${q.number} to Question Bank`,
+      singleId: q.id,
     });
-    setSavedNoticeId(q.id);
-    setTimeout(() => setSavedNoticeId(null), 1600);
   };
 
   const handleSaveAllToBank = (qs: QuestionItem[] = allQuestions, scopeLabel = 'paper') => {
@@ -398,20 +437,47 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
       showToast('No questions to save');
       return;
     }
-    const { addedCount, skippedCount } = addQuestionsBatchToBank(qs, {
-      subject: paper.template.metadata.subject,
-      gradeClass: paper.template.metadata.gradeClass,
-      difficulty: 'medium',
+    setSaveFolderTarget({
+      questions: qs,
+      label: `Save ${qs.length} question${qs.length > 1 ? 's' : ''} (${scopeLabel})`,
     });
-    if (addedCount > 0) {
-      showToast(
-        `Saved ${addedCount} question${addedCount > 1 ? 's' : ''} from ${scopeLabel} to Bank${
-          skippedCount > 0 ? ` (${skippedCount} already saved)` : ''
-        }`
-      );
+  };
+
+  const handleConfirmSaveToFolder = (folderId: string | null, pathLabel: string) => {
+    if (!saveFolderTarget) return;
+    if (saveFolderTarget.singleId && saveFolderTarget.questions.length === 1) {
+      const q = saveFolderTarget.questions[0];
+      addQuestionToBank(q, {
+        subject: paper.template.metadata.subject,
+        gradeClass: paper.template.metadata.gradeClass,
+        chapter: q.chapter || pathLabel,
+        difficulty: q.difficulty || 'medium',
+        folderId,
+      });
+      setSavedNoticeId(saveFolderTarget.singleId);
+      setTimeout(() => setSavedNoticeId(null), 1600);
+      showToast(`Saved Q${q.number} → ${pathLabel}`);
     } else {
-      showToast(`All ${skippedCount} questions are already in Question Bank`);
+      const { addedCount, skippedCount } = addQuestionsBatchToBank(
+        saveFolderTarget.questions,
+        {
+          subject: paper.template.metadata.subject,
+          gradeClass: paper.template.metadata.gradeClass,
+          difficulty: 'medium',
+          folderId,
+        }
+      );
+      if (addedCount > 0) {
+        showToast(
+          `Saved ${addedCount} question${addedCount > 1 ? 's' : ''} → ${pathLabel}${
+            skippedCount > 0 ? ` (${skippedCount} already there)` : ''
+          }`
+        );
+      } else {
+        showToast(`All ${skippedCount} questions already exist in ${pathLabel}`);
+      }
     }
+    setSaveFolderTarget(null);
   };
 
   const updateQuestion = (secId: string, qId: string, fields: Partial<QuestionItem>) => {
@@ -771,6 +837,14 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
                 <option value="blank">Blank Box</option>
                 <option value="grid">Grid</option>
               </select>
+              <button
+                type="button"
+                onClick={() => applyAnswerLinesToAll(answerSpaceLines)}
+                className="px-2 py-1 rounded border border-[#2d6a4f] text-[#2d6a4f] hover:bg-[#2d6a4f] hover:text-white text-[10.5px] font-medium whitespace-nowrap"
+                title="Reset any custom per-question lines and apply this spacing to ALL questions"
+              >
+                Apply All
+              </button>
             </div>
           </div>
         </div>
@@ -1324,9 +1398,12 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
         >
           <div className="bg-[#fffefc] rounded-lg border border-[#e0dbd1] overflow-hidden flex flex-col flex-1 min-h-0">
             <div className="px-2.5 sm:px-3 py-2 border-b border-[#e0dbd1] bg-[#f8f5ef] flex flex-wrap items-center justify-between gap-1.5 flex-shrink-0">
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
-                  onClick={() => setInteractiveEdit((v) => !v)}
+                  onClick={() => {
+                    setInteractiveEdit((v) => !v);
+                    setMultiSelectMode(false);
+                  }}
                   className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border transition-colors ${
                     interactiveEdit
                       ? 'bg-[#1b365d] border-[#1b365d] text-white'
@@ -1335,8 +1412,47 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
                   title="Drag, resize, align, or edit text directly on the live preview"
                 >
                   <Move className="w-3 h-3" />
-                  <span>{interactiveEdit ? 'Editing Layout' : 'Move / Edit'}</span>
+                  <span>{interactiveEdit ? 'Editing' : 'Move / Edit'}</span>
                 </button>
+
+                {interactiveEdit && (
+                  <>
+                    {/* Dedicated Undo / Redo right inside Layout Edit Toolbar */}
+                    <div className="flex items-center border border-[#d6d0c4] rounded bg-white">
+                      <button
+                        onClick={onUndo}
+                        disabled={!canUndo}
+                        className="p-1 text-[#57534e] hover:text-[#1c1917] disabled:opacity-25"
+                        title="Undo layout change (Ctrl+Z)"
+                      >
+                        <Undo2 className="w-3 h-3" />
+                      </button>
+                      <button
+                        onClick={onRedo}
+                        disabled={!canRedo}
+                        className="p-1 text-[#57534e] hover:text-[#1c1917] disabled:opacity-25 border-l border-[#e0dbd1]"
+                        title="Redo layout change (Ctrl+Y)"
+                      >
+                        <Redo2 className="w-3 h-3" />
+                      </button>
+                    </div>
+
+                    <button
+                      onClick={() => setMultiSelectMode((v) => !v)}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[10.5px] font-medium border transition-colors ${
+                        multiSelectMode
+                          ? 'bg-[#b44c2a] border-[#b44c2a] text-white'
+                          : 'bg-white border-[#d6d0c4] text-[#44403c] hover:bg-[#ece7dd]'
+                      }`}
+                      title="Toggle Multi-Select (or hold Shift + Click) to move/resize multiple elements together"
+                    >
+                      <MousePointerClick className="w-3 h-3" />
+                      <span>
+                        Multi{selectedLayoutCount > 1 ? ` (${selectedLayoutCount})` : ''}
+                      </span>
+                    </button>
+                  </>
+                )}
 
                 {overrideCount > 0 && (
                   <button
@@ -1431,18 +1547,21 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
                 maxFitScale={0.95}
                 showAnswerKey={showAnswerKeyInPreview}
                 interactive={interactiveEdit}
+                multiSelectMode={multiSelectMode}
                 activeScaleValue={activeScale}
-                onUpdateOverride={handleUpdateOverride}
+                onCommitOverrides={handleCommitOverrides}
+                onUpdateQuestionAnswerLines={handleUpdateQuestionAnswerLines}
                 onInlineTextEdit={handleInlineTextEdit}
                 onPageCountChange={handlePageCountChange}
                 onFitScaleChange={handleFitScaleChange}
+                onSelectionChange={(ids) => setSelectedLayoutCount(ids.length)}
               />
             </ZoomablePreviewViewport>
 
             <div className="px-3 py-1 border-t border-[#e0dbd1] bg-[#f8f5ef] text-[10px] text-[#78716c] flex items-center justify-between flex-shrink-0">
               <span>
                 {interactiveEdit
-                  ? 'Drag elements to move · Right handle to resize · Click text to edit'
+                  ? 'Shift+Click or Multi to select many · Center & Equal-Gap guides snap automatically'
                   : 'Pinch or Ctrl+Scroll here to zoom preview only'}
               </span>
               <span className="tabular-nums">{Math.round(activeScale * 100)}%</span>
@@ -1458,6 +1577,20 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
         onInsertQuestion={insertQuestionFromBank}
         onSaveAllCurrent={() => handleSaveAllToBank(allQuestions, 'paper')}
         currentQuestionCount={allQuestions.length}
+      />
+
+      {/* Choose Folder Modal when saving single/all questions */}
+      <SaveToFolderModal
+        open={Boolean(saveFolderTarget)}
+        title={saveFolderTarget?.label || 'Save to Question Bank'}
+        count={saveFolderTarget?.questions.length || 0}
+        defaultPathHint={
+          paper.template.metadata.gradeClass && paper.template.metadata.subject
+            ? `${paper.template.metadata.gradeClass} / ${paper.template.metadata.subject}`
+            : ''
+        }
+        onClose={() => setSaveFolderTarget(null)}
+        onConfirm={handleConfirmSaveToFolder}
       />
 
       {/* Mobile bottom action bar */}
