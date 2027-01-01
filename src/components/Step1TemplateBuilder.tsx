@@ -1,13 +1,20 @@
 'use client';
 
-import React from 'react';
-import { ExamTemplate } from '@/types/exam';
+import React, { useState, useEffect } from 'react';
+import { ExamTemplate, PageSize } from '@/types/exam';
+import {
+  loadSavedTemplates,
+  addOrUpdateTemplate,
+  deleteSavedTemplate,
+} from '@/lib/storage';
 import {
   Plus,
   Trash2,
   Upload,
   Image as ImageIcon,
   ArrowRight,
+  Bookmark,
+  BookmarkCheck,
 } from 'lucide-react';
 
 interface Step1TemplateBuilderProps {
@@ -21,6 +28,31 @@ export const Step1TemplateBuilder: React.FC<Step1TemplateBuilderProps> = ({
   onChange,
   onNext,
 }) => {
+  const [savedTemplates, setSavedTemplates] = useState<ExamTemplate[]>([]);
+  const [templateName, setTemplateName] = useState('');
+  const [justSaved, setJustSaved] = useState(false);
+
+  useEffect(() => {
+    setSavedTemplates(loadSavedTemplates());
+  }, []);
+
+  const handleSaveTemplate = () => {
+    const label = templateName.trim() || `${template.institution.name || 'Exam'} — ${template.metadata.maxMarks}M`;
+    const updated = addOrUpdateTemplate(template, label);
+    setSavedTemplates(updated);
+    setTemplateName('');
+    setJustSaved(true);
+    setTimeout(() => setJustSaved(false), 2000);
+  };
+
+  const handleLoadTemplate = (tpl: ExamTemplate) => {
+    onChange(JSON.parse(JSON.stringify(tpl)));
+  };
+
+  const handleDeleteTemplate = (id: string) => {
+    setSavedTemplates(deleteSavedTemplate(id));
+  };
+
   const updateInstitution = (fields: Partial<ExamTemplate['institution']>) => {
     onChange({
       ...template,
@@ -74,20 +106,20 @@ export const Step1TemplateBuilder: React.FC<Step1TemplateBuilderProps> = ({
   };
 
   const inputClass =
-    'w-full px-3 py-2 rounded-md border border-[#d4d4cc] bg-white text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:ring-1 focus:ring-[#1b365d] focus:border-[#1b365d]';
+    'w-full px-3 py-2 rounded-md border border-[#d6d0c4] bg-white text-sm text-[#1c1917] placeholder:text-[#a8a29e] focus:outline-none focus:ring-1 focus:ring-[#1b365d] focus:border-[#1b365d]';
   const labelClass =
-    'block text-[11px] font-semibold text-neutral-600 uppercase tracking-wider mb-1';
+    'block text-[11px] font-semibold text-[#57534e] uppercase tracking-wider mb-1';
 
   return (
     <div className="max-w-5xl mx-auto space-y-5 pb-20 md:pb-10">
       {/* Page Heading */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-[#e2e2dc]">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-[#e0dbd1]">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#1c1917]">
             Template &amp; Paper Setup
           </h1>
-          <p className="text-sm text-neutral-500 mt-0.5">
-            Set institution header, exam details, instructions, and page typography.
+          <p className="text-sm text-[#57534e] mt-0.5">
+            Set institution header, exam details, page size, print options, and save reusable templates.
           </p>
         </div>
         <button
@@ -99,12 +131,76 @@ export const Step1TemplateBuilder: React.FC<Step1TemplateBuilderProps> = ({
         </button>
       </div>
 
+      {/* Saved Templates Strip */}
+      <section className="bg-[#fffefc] rounded-lg border border-[#e0dbd1] p-4 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Bookmark className="w-4 h-4 text-[#1b365d]" />
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#44403c]">
+              Saved Templates ({savedTemplates.length})
+            </h2>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={templateName}
+              onChange={(e) => setTemplateName(e.target.value)}
+              placeholder="e.g. Unit Test 20M"
+              className="px-2.5 py-1 rounded-md border border-[#d6d0c4] text-xs w-44 sm:w-52 bg-white"
+            />
+            <button
+              onClick={handleSaveTemplate}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-[#1b365d] hover:bg-[#142847] text-white text-xs font-medium whitespace-nowrap"
+            >
+              {justSaved ? (
+                <>
+                  <BookmarkCheck className="w-3.5 h-3.5" /> Saved
+                </>
+              ) : (
+                <>
+                  <Plus className="w-3.5 h-3.5" /> Save Current
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {savedTemplates.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {savedTemplates.map((tpl) => (
+              <div
+                key={tpl.id}
+                className="inline-flex items-center rounded-md border border-[#d6d0c4] bg-[#faf8f4] overflow-hidden text-xs"
+              >
+                <button
+                  onClick={() => handleLoadTemplate(tpl)}
+                  className="px-2.5 py-1.5 hover:bg-[#e9e4da] text-[#1c1917] font-medium"
+                  title="Load this template"
+                >
+                  {tpl.name}
+                </button>
+                <button
+                  onClick={() => handleDeleteTemplate(tpl.id)}
+                  className="px-1.5 py-1.5 text-[#a8a29e] hover:text-red-700 hover:bg-red-50 border-l border-[#e0dbd1]"
+                  aria-label="Delete template"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-[#78716c]">
+            Save your school branding once to reuse it across exams in one click.
+          </p>
+        )}
+      </section>
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* Left: Institution, Metadata, Instructions */}
         <div className="lg:col-span-2 space-y-5">
-          {/* Institution */}
-          <section className="bg-white rounded-lg border border-[#e2e2dc] p-4 sm:p-5 space-y-4">
-            <h2 className="text-sm font-semibold text-neutral-900 pb-2.5 border-b border-[#ecece6]">
+          <section className="bg-[#fffefc] rounded-lg border border-[#e0dbd1] p-4 sm:p-5 space-y-4">
+            <h2 className="text-sm font-semibold text-[#1c1917] pb-2.5 border-b border-[#ece7dd]">
               Institution &amp; Header
             </h2>
 
@@ -137,7 +233,7 @@ export const Step1TemplateBuilder: React.FC<Step1TemplateBuilderProps> = ({
                   type="text"
                   value={template.examTitle}
                   onChange={(e) => onChange({ ...template, examTitle: e.target.value })}
-                  placeholder="e.g. Mid-Term Examination 2026"
+                  placeholder="e.g. Mid-Term Examination 2027"
                   className={`${inputClass} font-medium`}
                 />
               </div>
@@ -146,7 +242,7 @@ export const Step1TemplateBuilder: React.FC<Step1TemplateBuilderProps> = ({
                 <label className={labelClass}>Logo (optional)</label>
                 <div className="flex flex-wrap items-center gap-3">
                   {template.institution.logoUrl ? (
-                    <div className="relative w-12 h-12 rounded border border-[#e2e2dc] p-1 bg-white flex items-center justify-center">
+                    <div className="relative w-12 h-12 rounded border border-[#e0dbd1] p-1 bg-white flex items-center justify-center">
                       <img
                         src={template.institution.logoUrl}
                         alt="Logo"
@@ -154,19 +250,19 @@ export const Step1TemplateBuilder: React.FC<Step1TemplateBuilderProps> = ({
                       />
                       <button
                         onClick={() => updateInstitution({ logoUrl: '' })}
-                        className="absolute -top-1.5 -right-1.5 bg-neutral-800 text-white rounded-full p-0.5 hover:bg-red-700"
+                        className="absolute -top-1.5 -right-1.5 bg-[#1c1917] text-white rounded-full p-0.5 hover:bg-red-700"
                         title="Remove logo"
                       >
                         <Trash2 className="w-2.5 h-2.5" />
                       </button>
                     </div>
                   ) : (
-                    <div className="w-12 h-12 rounded border border-dashed border-[#c8c8bf] flex items-center justify-center text-neutral-400">
+                    <div className="w-12 h-12 rounded border border-dashed border-[#c7c0b2] flex items-center justify-center text-[#a8a29e]">
                       <ImageIcon className="w-4 h-4" />
                     </div>
                   )}
 
-                  <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#d4d4cc] bg-[#fafaf8] hover:bg-[#f0f0ec] text-xs font-medium text-neutral-700">
+                  <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#d6d0c4] bg-[#faf8f4] hover:bg-[#e9e4da] text-xs font-medium text-[#44403c]">
                     <Upload className="w-3.5 h-3.5" />
                     <span>Upload Image</span>
                     <input type="file" accept="image/*" onChange={handleLogoUpload} className="hidden" />
@@ -180,7 +276,7 @@ export const Step1TemplateBuilder: React.FC<Step1TemplateBuilderProps> = ({
                           logoPosition: e.target.value as ExamTemplate['institution']['logoPosition'],
                         })
                       }
-                      className="rounded-md border border-[#d4d4cc] px-2 py-1.5 text-xs bg-white text-neutral-700"
+                      className="rounded-md border border-[#d6d0c4] px-2 py-1.5 text-xs bg-white text-[#44403c]"
                     >
                       <option value="left">Left side</option>
                       <option value="center">Right side</option>
@@ -192,9 +288,8 @@ export const Step1TemplateBuilder: React.FC<Step1TemplateBuilderProps> = ({
             </div>
           </section>
 
-          {/* Exam Details */}
-          <section className="bg-white rounded-lg border border-[#e2e2dc] p-4 sm:p-5 space-y-4">
-            <h2 className="text-sm font-semibold text-neutral-900 pb-2.5 border-b border-[#ecece6]">
+          <section className="bg-[#fffefc] rounded-lg border border-[#e0dbd1] p-4 sm:p-5 space-y-4">
+            <h2 className="text-sm font-semibold text-[#1c1917] pb-2.5 border-b border-[#ece7dd]">
               Paper Metadata
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -238,12 +333,12 @@ export const Step1TemplateBuilder: React.FC<Step1TemplateBuilderProps> = ({
               </div>
             </div>
 
-            <label className="flex items-center justify-between gap-3 pt-3 border-t border-[#ecece6] cursor-pointer">
+            <label className="flex items-center justify-between gap-3 pt-3 border-t border-[#ece7dd] cursor-pointer">
               <div>
-                <span className="text-sm font-medium text-neutral-800 block">
+                <span className="text-sm font-medium text-[#1c1917] block">
                   Student name &amp; roll number strip
                 </span>
-                <span className="text-xs text-neutral-500">
+                <span className="text-xs text-[#78716c]">
                   Prints blank boxes for name, roll number, and section on page 1.
                 </span>
               </div>
@@ -258,15 +353,14 @@ export const Step1TemplateBuilder: React.FC<Step1TemplateBuilderProps> = ({
             </label>
           </section>
 
-          {/* Instructions */}
-          <section className="bg-white rounded-lg border border-[#e2e2dc] p-4 sm:p-5 space-y-3">
-            <div className="flex items-center justify-between pb-2.5 border-b border-[#ecece6]">
-              <h2 className="text-sm font-semibold text-neutral-900">
+          <section className="bg-[#fffefc] rounded-lg border border-[#e0dbd1] p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between pb-2.5 border-b border-[#ece7dd]">
+              <h2 className="text-sm font-semibold text-[#1c1917]">
                 General Instructions
               </h2>
               <button
                 onClick={addInstruction}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#d4d4cc] hover:bg-[#f4f4f1] text-xs font-medium text-neutral-700"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#d6d0c4] hover:bg-[#e9e4da] text-xs font-medium text-[#44403c]"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Add Line
@@ -275,39 +369,54 @@ export const Step1TemplateBuilder: React.FC<Step1TemplateBuilderProps> = ({
             <div className="space-y-2">
               {template.instructions.map((inst, index) => (
                 <div key={index} className="flex items-center gap-2">
-                  <span className="w-5 text-xs text-neutral-400 text-right tabular-nums flex-shrink-0">
+                  <span className="w-5 text-xs text-[#a8a29e] text-right tabular-nums flex-shrink-0">
                     {index + 1}.
                   </span>
                   <input
                     type="text"
                     value={inst}
                     onChange={(e) => updateInstruction(index, e.target.value)}
-                    className="flex-1 px-2.5 py-1.5 rounded-md border border-[#d4d4cc] text-xs sm:text-[13px] text-neutral-800 focus:outline-none focus:ring-1 focus:ring-[#1b365d]"
+                    className="flex-1 px-2.5 py-1.5 rounded-md border border-[#d6d0c4] text-xs sm:text-[13px] text-[#1c1917] focus:outline-none focus:ring-1 focus:ring-[#1b365d]"
                   />
                   <button
                     onClick={() => removeInstruction(index)}
-                    className="p-1.5 text-neutral-400 hover:text-red-700 rounded"
+                    className="p-1.5 text-[#a8a29e] hover:text-red-700 rounded"
                     aria-label="Remove instruction"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
               ))}
-              {template.instructions.length === 0 && (
-                <p className="text-xs text-neutral-400 py-2">
-                  No instructions added. Click &ldquo;Add Line&rdquo; to include exam guidelines.
-                </p>
-              )}
             </div>
           </section>
         </div>
 
-        {/* Right: Layout & Typography */}
+        {/* Right: Layout, Page Size, Print Modes & Typography */}
         <div className="space-y-5">
-          <section className="bg-white rounded-lg border border-[#e2e2dc] p-4 sm:p-5 space-y-5">
-            <h2 className="text-sm font-semibold text-neutral-900 pb-2.5 border-b border-[#ecece6]">
-              Page &amp; Typography
+          <section className="bg-[#fffefc] rounded-lg border border-[#e0dbd1] p-4 sm:p-5 space-y-5">
+            <h2 className="text-sm font-semibold text-[#1c1917] pb-2.5 border-b border-[#ece7dd]">
+              Page &amp; Print Settings
             </h2>
+
+            <div>
+              <label className={labelClass}>Paper Size</label>
+              <div className="grid grid-cols-3 gap-2">
+                {(['A4', 'Letter', 'Legal'] as PageSize[]).map((sz) => (
+                  <button
+                    key={sz}
+                    type="button"
+                    onClick={() => updateStyling({ pageSize: sz })}
+                    className={`py-2 px-2 rounded-md border text-xs font-medium transition-colors ${
+                      (template.styling.pageSize || 'A4') === sz
+                        ? 'border-[#1b365d] bg-[#1b365d] text-white'
+                        : 'border-[#d6d0c4] bg-white text-[#44403c] hover:bg-[#e9e4da]'
+                    }`}
+                  >
+                    {sz}
+                  </button>
+                ))}
+              </div>
+            </div>
 
             <div>
               <label className={labelClass}>Column Layout</label>
@@ -325,7 +434,7 @@ export const Step1TemplateBuilder: React.FC<Step1TemplateBuilderProps> = ({
                     className={`py-2 px-2 rounded-md border text-xs font-medium transition-colors ${
                       template.styling.columnLayout === opt.id
                         ? 'border-[#1b365d] bg-[#1b365d] text-white'
-                        : 'border-[#d4d4cc] bg-white text-neutral-700 hover:bg-[#f4f4f1]'
+                        : 'border-[#d6d0c4] bg-white text-[#44403c] hover:bg-[#e9e4da]'
                     }`}
                   >
                     {opt.label}
@@ -345,7 +454,7 @@ export const Step1TemplateBuilder: React.FC<Step1TemplateBuilderProps> = ({
                     className={`py-2 px-2 rounded-md border text-xs font-medium capitalize transition-colors ${
                       template.styling.margins === m
                         ? 'border-[#1b365d] bg-[#1b365d] text-white'
-                        : 'border-[#d4d4cc] bg-white text-neutral-700 hover:bg-[#f4f4f1]'
+                        : 'border-[#d6d0c4] bg-white text-[#44403c] hover:bg-[#e9e4da]'
                     }`}
                   >
                     {m}
@@ -371,7 +480,7 @@ export const Step1TemplateBuilder: React.FC<Step1TemplateBuilderProps> = ({
                     className={`py-2 px-2 rounded-md border text-xs font-medium transition-colors ${f.cls} ${
                       template.styling.fontFamily === f.id
                         ? 'border-[#1b365d] bg-[#1b365d] text-white'
-                        : 'border-[#d4d4cc] bg-white text-neutral-700 hover:bg-[#f4f4f1]'
+                        : 'border-[#d6d0c4] bg-white text-[#44403c] hover:bg-[#e9e4da]'
                     }`}
                   >
                     {f.label}
@@ -397,7 +506,7 @@ export const Step1TemplateBuilder: React.FC<Step1TemplateBuilderProps> = ({
                     className={`py-2 px-2 rounded-md border text-xs font-medium transition-colors ${
                       template.styling.fontSize === sz.id
                         ? 'border-[#1b365d] bg-[#1b365d] text-white'
-                        : 'border-[#d4d4cc] bg-white text-neutral-700 hover:bg-[#f4f4f1]'
+                        : 'border-[#d6d0c4] bg-white text-[#44403c] hover:bg-[#e9e4da]'
                     }`}
                   >
                     {sz.label}
@@ -406,7 +515,44 @@ export const Step1TemplateBuilder: React.FC<Step1TemplateBuilderProps> = ({
               </div>
             </div>
 
-            <div className="pt-3 border-t border-[#ecece6] space-y-2.5">
+            {/* Print optimization toggles */}
+            <div className="pt-3 border-t border-[#ece7dd] space-y-2.5">
+              <label className="flex items-start justify-between gap-2 cursor-pointer">
+                <div>
+                  <span className="text-xs font-medium text-[#1c1917] block">
+                    Low-Ink / Photocopy-Safe
+                  </span>
+                  <span className="text-[11px] text-[#78716c]">
+                    Pure B&amp;W crisp borders, hides watermark &amp; tint.
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(template.styling.lowInkMode)}
+                  onChange={(e) => updateStyling({ lowInkMode: e.target.checked })}
+                  className="mt-0.5 accent-[#1b365d]"
+                />
+              </label>
+
+              <label className="flex items-start justify-between gap-2 cursor-pointer">
+                <div>
+                  <span className="text-xs font-medium text-[#1c1917] block">
+                    2-per-page Half-Sheet PDF
+                  </span>
+                  <span className="text-[11px] text-[#78716c]">
+                    Prints 2 side-by-side copies with cut line for quizzes.
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(template.styling.halfSheetMode)}
+                  onChange={(e) => updateStyling({ halfSheetMode: e.target.checked })}
+                  className="mt-0.5 accent-[#1b365d]"
+                />
+              </label>
+            </div>
+
+            <div className="pt-3 border-t border-[#ece7dd] space-y-2.5">
               <div>
                 <label className={labelClass}>Watermark Text (optional)</label>
                 <input
@@ -419,7 +565,7 @@ export const Step1TemplateBuilder: React.FC<Step1TemplateBuilderProps> = ({
               </div>
               {template.styling.watermarkText && (
                 <div>
-                  <div className="flex justify-between text-[11px] text-neutral-500 mb-1 tabular-nums">
+                  <div className="flex justify-between text-[11px] text-[#78716c] mb-1 tabular-nums">
                     <span>Opacity</span>
                     <span>{Math.round(template.styling.watermarkOpacity * 100)}%</span>
                   </div>
@@ -450,8 +596,8 @@ export const Step1TemplateBuilder: React.FC<Step1TemplateBuilderProps> = ({
       </div>
 
       {/* Mobile bottom action bar */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 px-3 py-2.5 bg-white border-t border-[#e2e2dc] z-40 flex items-center justify-between gap-3">
-        <span className="text-xs text-neutral-600 truncate">
+      <div className="md:hidden fixed bottom-0 left-0 right-0 px-3 py-2.5 bg-[#fffefc] border-t border-[#e0dbd1] z-40 flex items-center justify-between gap-3">
+        <span className="text-xs text-[#57534e] truncate">
           {template.metadata.subject || 'Untitled exam'}
         </span>
         <button

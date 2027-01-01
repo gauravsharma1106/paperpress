@@ -1,7 +1,8 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
 import 'katex/dist/katex.min.css';
 import './globals.css';
+import { PwaRegister } from '@/components/PwaRegister';
 
 const geistSans = localFont({
   src: './fonts/GeistVF.woff',
@@ -17,7 +18,12 @@ const geistMono = localFont({
 export const metadata: Metadata = {
   title: 'PaperPress — Exam Paper & OMR Studio',
   description:
-    'Typeset examination papers with live multi-page A4 preview, DOCX/PDF export, printable OMR sheets, and automated optical grading.',
+    'Typeset examination papers with live multi-page preview, DOCX/PDF export, Set A/B/C/D shuffler, question bank, printable OMR sheets, and automated optical grading.',
+  manifest: '/manifest.json',
+};
+
+export const viewport: Viewport = {
+  themeColor: '#1b365d',
 };
 
 export default function RootLayout({
@@ -28,6 +34,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
+        <PwaRegister />
         {children}
       </body>
     </html>

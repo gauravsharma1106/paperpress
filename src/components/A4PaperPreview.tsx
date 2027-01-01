@@ -7,11 +7,20 @@ import { MathRenderer } from './MathRenderer';
 export const A4_WIDTH_PX = 794;
 export const A4_HEIGHT_PX = 1123;
 
+const PAGE_DIMS: Record<'A4' | 'Letter' | 'Legal', { w: number; h: number; label: string }> = {
+  A4: { w: 794, h: 1123, label: 'A4 · 210 × 297 mm' },
+  Letter: { w: 816, h: 1056, label: 'Letter · 8.5 × 11 in' },
+  Legal: { w: 816, h: 1344, label: 'Legal · 8.5 × 14 in' },
+};
+
 interface ScaledSheetProps {
   children: React.ReactNode;
   /** Manual scale multiplier. Pass 'fit' to auto-fit parent container width. */
   scaleMode: 'fit' | number;
   maxFitScale?: number;
+  pageWidthPx?: number;
+  pageHeightPx?: number;
+  sizeLabel?: string;
   pageLabel?: string;
   pageNumber?: number;
   onFitScaleChange?: (fitScale: number) => void;
@@ -19,21 +28,23 @@ interface ScaledSheetProps {
 }
 
 /**
- * Scales an exact 794x1123 A4 sheet to fit its container without EVER clipping
- * horizontally on desktop split-screen or mobile viewports (even when zoomed in
- * to 200%+), while collapsing back to exact 210mm x 297mm in @media print.
+ * Scales an exact sheet to fit its container without EVER clipping horizontally
+ * on desktop split-screen or mobile viewports (even when zoomed in to 200%+).
  */
 export const ScaledSheet: React.FC<ScaledSheetProps> = ({
   children,
   scaleMode,
   maxFitScale = 1,
+  pageWidthPx = A4_WIDTH_PX,
+  pageHeightPx = A4_HEIGHT_PX,
+  sizeLabel = 'A4 · 210 × 297 mm',
   pageLabel,
   pageNumber,
   onFitScaleChange,
   className = '',
 }) => {
   const hostRef = useRef<HTMLDivElement>(null);
-  const [containerWidth, setContainerWidth] = useState<number>(A4_WIDTH_PX);
+  const [containerWidth, setContainerWidth] = useState<number>(pageWidthPx);
 
   useEffect(() => {
     const el = hostRef.current;
@@ -48,7 +59,7 @@ export const ScaledSheet: React.FC<ScaledSheetProps> = ({
       const padX = parseFloat(styles.paddingLeft || '0') + parseFloat(styles.paddingRight || '0');
       const available = Math.max(220, viewport.clientWidth - padX);
       setContainerWidth(available);
-      const fit = Math.min(maxFitScale, Math.max(0.28, (available - 4) / A4_WIDTH_PX));
+      const fit = Math.min(maxFitScale, Math.max(0.28, (available - 4) / pageWidthPx));
       onFitScaleChange?.(fit);
     };
 
@@ -60,15 +71,15 @@ export const ScaledSheet: React.FC<ScaledSheetProps> = ({
       ro.disconnect();
       window.removeEventListener('resize', update);
     };
-  }, [maxFitScale, onFitScaleChange]);
+  }, [maxFitScale, pageWidthPx, onFitScaleChange]);
 
   const computedScale =
     scaleMode === 'fit'
-      ? Math.min(maxFitScale, Math.max(0.28, (containerWidth - 4) / A4_WIDTH_PX))
+      ? Math.min(maxFitScale, Math.max(0.28, (containerWidth - 4) / pageWidthPx))
       : scaleMode;
 
-  const scaledW = Math.round(A4_WIDTH_PX * computedScale);
-  const scaledH = Math.round(A4_HEIGHT_PX * computedScale);
+  const scaledW = Math.round(pageWidthPx * computedScale);
+  const scaledH = Math.round(pageHeightPx * computedScale);
 
   return (
     <div
@@ -86,7 +97,7 @@ export const ScaledSheet: React.FC<ScaledSheetProps> = ({
           style={{ width: `${scaledW}px`, maxWidth: '100%' }}
         >
           <span>{pageLabel}</span>
-          <span>A4 · 210 × 297 mm</span>
+          <span>{sizeLabel}</span>
         </div>
       )}
       <div
@@ -100,8 +111,8 @@ export const ScaledSheet: React.FC<ScaledSheetProps> = ({
         <div
           className="a4-scale-inner"
           style={{
-            width: `${A4_WIDTH_PX}px`,
-            height: `${A4_HEIGHT_PX}px`,
+            width: `${pageWidthPx}px`,
+            height: `${pageHeightPx}px`,
             transform: `scale(${computedScale})`,
             transformOrigin: 'top left',
           }}
@@ -144,10 +155,12 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
   exportContainerId = 'printable-exam-paper',
 }) => {
   const { template, sections } = paper;
+  const pageDims = PAGE_DIMS[template.styling.pageSize || 'A4'] || PAGE_DIMS.A4;
+  const lowInk = Boolean(template.styling.lowInkMode);
   const padding = getPaddingPx(template.styling.margins);
-  const contentWidth = A4_WIDTH_PX - padding.x * 2;
+  const contentWidth = pageDims.w - padding.x * 2;
   const footerHeight = 36;
-  const usablePageHeight = A4_HEIGHT_PX - padding.top - padding.bottom - footerHeight;
+  const usablePageHeight = pageDims.h - padding.top - padding.bottom - footerHeight;
 
   const fontFamilyCss =
     template.styling.fontFamily === 'serif'
@@ -277,6 +290,13 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
               {template.examTitle || 'EXAMINATION'}
             </h2>
           </div>
+          {paper.setCode && (
+            <div className="mt-0.5">
+              <span className="inline-block border border-black px-3 py-0.5 text-[11px] font-bold uppercase tracking-widest text-black">
+                SET {paper.setCode}
+              </span>
+            </div>
+          )}
         </div>
 
         {template.institution.logoUrl &&
@@ -334,7 +354,11 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
 
       {/* General Instructions */}
       {template.instructions && template.instructions.length > 0 && (
-        <div className="mt-3 text-left text-[11px] bg-neutral-50 px-3 py-2 border border-neutral-300">
+        <div
+          className={`mt-3 text-left text-[11px] px-3 py-2 border ${
+            lowInk ? 'bg-white border-black' : 'bg-neutral-50 border-neutral-300'
+          }`}
+        >
           <p className="font-bold italic text-neutral-900 mb-0.5">General Instructions:</p>
           <ol className="list-decimal list-inside space-y-0.5 text-neutral-800">
             {template.instructions.map((inst, idx) => (
@@ -378,12 +402,60 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
       >
         <div className="flex items-start justify-between gap-4">
           <div className="flex-1 min-w-0">
+            {q.passage && (
+              <div
+                className={`mb-2 px-3 py-2 border text-[12px] leading-relaxed italic ${
+                  lowInk ? 'bg-white border-black' : 'bg-neutral-50 border-neutral-300'
+                }`}
+              >
+                <span className="font-bold not-italic text-[10.5px] uppercase tracking-wider block mb-0.5">
+                  Read the following passage:
+                </span>
+                <span className="whitespace-pre-wrap">{q.passage}</span>
+              </div>
+            )}
+
             <div>
               <span className="font-bold mr-1.5 tabular-nums text-neutral-950">Q{q.number}.</span>
               <span className="text-neutral-950 whitespace-pre-wrap">
                 <MathRenderer text={q.text} />
               </span>
             </div>
+
+            {q.table && q.table.headers.length > 0 && (
+              <table className="my-2 w-full border-collapse text-[12px]">
+                <thead>
+                  <tr>
+                    {q.table.headers.map((h, hIdx) => (
+                      <th
+                        key={hIdx}
+                        className={`border px-2 py-1 text-left font-bold ${
+                          lowInk ? 'border-black bg-white' : 'border-neutral-400 bg-neutral-100'
+                        }`}
+                      >
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {q.table.rows.map((row, rIdx) => (
+                    <tr key={rIdx}>
+                      {row.map((cell, cIdx) => (
+                        <td
+                          key={cIdx}
+                          className={`border px-2 py-1 ${
+                            lowInk ? 'border-black' : 'border-neutral-400'
+                          }`}
+                        >
+                          <MathRenderer text={cell} />
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
 
             {q.imageUrl && (
               <div className="my-2 max-w-[260px] border border-neutral-300 p-1 bg-white">
@@ -495,6 +567,9 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
             key={`sheet-${pageIdx}`}
             scaleMode={scale}
             maxFitScale={maxFitScale}
+            pageWidthPx={pageDims.w}
+            pageHeightPx={pageDims.h}
+            sizeLabel={pageDims.label}
             pageNumber={pageNum}
             onFitScaleChange={pageIdx === 0 ? onFitScaleChange : undefined}
             pageLabel={pages.length > 1 ? `Page ${pageNum} of ${pages.length}` : 'Page 1 of 1'}
@@ -502,6 +577,8 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
             <div
               className="a4-sheet"
               style={{
+                width: `${pageDims.w}px`,
+                height: `${pageDims.h}px`,
                 paddingTop: `${padding.top}px`,
                 paddingBottom: `${padding.bottom}px`,
                 paddingLeft: `${padding.x}px`,
@@ -510,8 +587,8 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
                 fontSize: `${baseFontSizePx}px`,
               }}
             >
-              {/* Per-page centered watermark */}
-              {template.styling.watermarkText && (
+              {/* Per-page centered watermark (disabled in Low-Ink / Photocopy-Safe mode) */}
+              {template.styling.watermarkText && !lowInk && (
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute inset-0 flex items-center justify-center select-none z-0"

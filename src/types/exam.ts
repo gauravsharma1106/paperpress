@@ -1,15 +1,22 @@
 export type PaperMode = 'standard' | 'omr';
-export type PageSize = 'A4' | 'Letter';
+export type PageSize = 'A4' | 'Letter' | 'Legal';
 export type MarginSize = 'compact' | 'normal' | 'wide';
 export type ColumnLayout = 'single' | 'two-column';
 export type FontFamily = 'serif' | 'sans' | 'hindi';
 export type FontSize = 'sm' | 'base' | 'lg';
 export type LogoPosition = 'left' | 'center' | 'both';
 export type McqLayout = 'inline' | 'two-column' | 'vertical';
+export type DifficultyLevel = 'easy' | 'medium' | 'hard';
+export type PaperSetCode = 'A' | 'B' | 'C' | 'D';
 
 export interface QuestionOption {
   key: string; // 'A', 'B', 'C', 'D' etc.
   text: string;
+}
+
+export interface QuestionTable {
+  headers: string[];
+  rows: string[][];
 }
 
 export interface QuestionItem {
@@ -24,12 +31,19 @@ export interface QuestionItem {
   hasChoiceOr?: boolean;
   orQuestionText?: string;
   answerHint?: string;
+  /** Optional comprehension passage / case-study context rendered above question */
+  passage?: string;
+  /** Optional structured table (e.g. Match the Following / Data table) */
+  table?: QuestionTable;
+  /** Optional metadata for Question Bank tagging */
+  chapter?: string;
+  difficulty?: DifficultyLevel;
 }
 
 export interface ExamSection {
   id: string;
-  title: string; // e.g. "SECTION A: Multiple Choice Questions"
-  description?: string; // e.g. "All questions are compulsory. Each carries 1 mark."
+  title: string;
+  description?: string;
   questions: QuestionItem[];
 }
 
@@ -60,7 +74,21 @@ export interface ExamTemplate {
     fontSize: FontSize;
     watermarkText?: string;
     watermarkOpacity: number;
+    /** High-contrast pure B&W photocopy-safe print mode */
+    lowInkMode?: boolean;
+    /** Render 2 compact copies per sheet for short quizzes */
+    halfSheetMode?: boolean;
   };
+}
+
+export interface SavedQuestionBankItem {
+  id: string;
+  question: QuestionItem;
+  subject: string;
+  gradeClass: string;
+  chapter: string;
+  difficulty: DifficultyLevel;
+  savedAt: string;
 }
 
 export interface OmrConfig {
@@ -68,8 +96,17 @@ export interface OmrConfig {
   questionCount: number;
   optionCount: 4 | 5; // A-D or A-E
   marksPerCorrect: number;
-  negativeMarks: number; // positive number subtracted per wrong answer (e.g. 0.25)
-  answerKey: Record<number, string>; // 1-based question number -> 'A' | 'B' | 'C' | 'D' | 'E'
+  negativeMarks: number;
+  /** Default / Set A master answer key: 1-based Q# -> 'A' | 'B' | 'C' | 'D' | 'E' */
+  answerKey: Record<number, string>;
+  /** Optional per-set answer keys generated automatically by Set Shuffler */
+  setAnswerKeys?: Partial<Record<PaperSetCode, Record<number, string>>>;
+  /** Show 6-digit Roll Number bubble grid on printable OMR sheet */
+  showRollNoGrid?: boolean;
+  /** Show Set Code (A/B/C/D) bubbles on printable OMR sheet */
+  showSetCodeGrid?: boolean;
+  /** Passing threshold percentage for analytics */
+  passPercentage?: number;
   sheetTitle?: string;
 }
 
@@ -81,13 +118,15 @@ export interface OmrQuestionResult {
   correctOption: string | null;
   status: OmrDetectionStatus;
   confidence: number; // 0..1
-  fillScores: Record<string, number>; // option key -> normalized darkness delta
+  fillScores: Record<string, number>;
 }
 
 export interface OmrScanRecord {
   id: string;
   studentName: string;
   rollNo: string;
+  detectedRollNo?: string;
+  setCode?: PaperSetCode;
   scannedAt: string;
   sourceName: string;
   score: number;
@@ -106,6 +145,7 @@ export interface ExamPaper {
   id: string;
   mode?: PaperMode;
   title: string;
+  setCode?: PaperSetCode;
   template: ExamTemplate;
   sections: ExamSection[];
   totalAllocatedMarks: number;

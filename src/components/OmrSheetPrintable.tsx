@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { ExamTemplate, OmrConfig } from '@/types/exam';
+import { ExamTemplate, OmrConfig, PaperSetCode } from '@/types/exam';
 import {
   OMR_WIDTH,
   OMR_HEIGHT,
@@ -14,6 +14,7 @@ import { ScaledSheet } from './A4PaperPreview';
 interface OmrSheetPrintableProps {
   template: ExamTemplate;
   config: OmrConfig;
+  setCode?: PaperSetCode;
   scale?: 'fit' | number;
   maxFitScale?: number;
   showAnswerKeyOverlay?: boolean;
@@ -23,20 +24,28 @@ interface OmrSheetPrintableProps {
 export const OmrSheetPrintable: React.FC<OmrSheetPrintableProps> = ({
   template,
   config,
+  setCode,
   scale = 'fit',
   maxFitScale = 1,
   showAnswerKeyOverlay = false,
   containerId = 'printable-omr-sheet',
 }) => {
-  const layout = computeOmrLayout(config.questionCount, config.optionCount);
+  const showRoll = config.showRollNoGrid !== false;
+  const showSet = config.showSetCodeGrid !== false;
+  const layout = computeOmrLayout(config.questionCount, config.optionCount, showRoll, showSet);
   const half = OMR_FIDUCIAL_SIZE / 2;
+  const activeKey = (setCode && config.setAnswerKeys?.[setCode]) || config.answerKey;
 
   return (
     <div id={containerId} className="flex flex-col w-fit min-w-full mx-auto print-reset">
       <ScaledSheet
         scaleMode={scale}
         maxFitScale={maxFitScale}
-        pageLabel={showAnswerKeyOverlay ? 'OMR Answer Key Sheet' : 'Printable Student OMR Sheet'}
+        pageLabel={
+          showAnswerKeyOverlay
+            ? `OMR Master Key${setCode ? ` — Set ${setCode}` : ''}`
+            : `Printable Student OMR Sheet${setCode ? ` — Set ${setCode}` : ''}`
+        }
       >
         <div className="a4-sheet">
           <svg
@@ -57,7 +66,7 @@ export const OmrSheetPrintable: React.FC<OmrSheetPrintableProps> = ({
               strokeWidth={1}
             />
 
-            {/* 4 Corner Black Fiducial Markers for Automated Optical Alignment */}
+            {/* 4 Corner Black Fiducial Markers */}
             {Object.values(OMR_FIDUCIALS).map((p, idx) => (
               <rect
                 key={idx}
@@ -69,26 +78,26 @@ export const OmrSheetPrintable: React.FC<OmrSheetPrintableProps> = ({
               />
             ))}
 
-            {/* Sheet Header */}
+            {/* Header */}
             <text
               x={OMR_WIDTH / 2}
-              y={84}
+              y={80}
               textAnchor="middle"
               fontFamily="Georgia, serif"
               fontWeight="700"
-              fontSize="19"
+              fontSize="18.5"
               fill="#111111"
             >
               {(template.institution.name || 'INSTITUTION NAME').toUpperCase()}
             </text>
             <text
               x={OMR_WIDTH / 2}
-              y={106}
+              y={102}
               textAnchor="middle"
               fontFamily="system-ui, sans-serif"
               fontWeight="700"
-              fontSize="12.5"
-              letterSpacing="1.5"
+              fontSize="11.5"
+              letterSpacing="1.4"
               fill="#1f2937"
             >
               {(config.sheetTitle || `${template.examTitle} — OMR ANSWER SHEET`).toUpperCase()}
@@ -96,92 +105,182 @@ export const OmrSheetPrintable: React.FC<OmrSheetPrintableProps> = ({
             {showAnswerKeyOverlay && (
               <text
                 x={OMR_WIDTH / 2}
-                y={124}
+                y={119}
                 textAnchor="middle"
                 fontFamily="system-ui, sans-serif"
                 fontWeight="700"
-                fontSize="10.5"
+                fontSize="10"
                 fill="#1b365d"
               >
-                [ TEACHER MASTER ANSWER KEY ]
+                [ TEACHER MASTER ANSWER KEY{setCode ? ` · SET ${setCode}` : ''} ]
               </text>
             )}
+            <line x1={58} y1={128} x2={OMR_WIDTH - 58} y2={128} stroke="#111111" strokeWidth={1.4} />
 
-            {/* Metadata strip */}
-            <line x1={58} y1={134} x2={OMR_WIDTH - 58} y2={134} stroke="#111111" strokeWidth={1.5} />
-
-            {/* Student Details Box */}
+            {/* Left Student Info & Instructions Box */}
             <rect
               x={58}
-              y={144}
-              width={OMR_WIDTH - 116}
-              height={76}
+              y={136}
+              width={436}
+              height={196}
               fill="none"
               stroke="#444444"
               strokeWidth={1}
             />
-            <line x1={58} y1={182} x2={OMR_WIDTH - 58} y2={182} stroke="#a3a3a3" strokeWidth={0.8} />
-            <line x1={470} y1={144} x2={470} y2={220} stroke="#a3a3a3" strokeWidth={0.8} />
+            <text x={70} y={154} fontSize="9" fontWeight="700" fill="#525252" fontFamily="system-ui, sans-serif">
+              STUDENT&apos;S NAME (BLOCK LETTERS)
+            </text>
+            <line x1={70} y1={174} x2={482} y2={174} stroke="#737373" strokeWidth={0.8} />
 
-            <text x={70} y={160} fontSize="9.5" fontWeight="700" fill="#525252" fontFamily="system-ui, sans-serif">
-              STUDENT&apos;S NAME (IN BLOCK LETTERS)
+            <text x={70} y={194} fontSize="9" fontWeight="700" fill="#525252" fontFamily="system-ui, sans-serif">
+              SUBJECT: {template.metadata.subject || '—'}
             </text>
-            <text x={482} y={160} fontSize="9.5" fontWeight="700" fill="#525252" fontFamily="system-ui, sans-serif">
-              ROLL NUMBER
-            </text>
-            {/* Individual roll digit boxes */}
-            {[0, 1, 2, 3, 4, 5, 6, 7].map((d) => (
-              <rect
-                key={d}
-                x={482 + d * 28}
-                y={165}
-                width={24}
-                height={14}
-                fill="none"
-                stroke="#525252"
-                strokeWidth={0.8}
-              />
-            ))}
-
-            <text x={70} y={197} fontSize="9.5" fontWeight="700" fill="#525252" fontFamily="system-ui, sans-serif">
-              SUBJECT: {template.metadata.subject || '—'}   |   CLASS: {template.metadata.gradeClass || '—'}
-            </text>
-            <text x={70} y={212} fontSize="9" fill="#525252" fontFamily="system-ui, sans-serif">
-              Date: ___________________      Total Marks: {config.questionCount * config.marksPerCorrect}   (+{config.marksPerCorrect} / -{config.negativeMarks})
+            <text x={290} y={194} fontSize="9" fontWeight="700" fill="#525252" fontFamily="system-ui, sans-serif">
+              CLASS: {template.metadata.gradeClass || '—'}
             </text>
 
-            <text x={482} y={197} fontSize="9.5" fontWeight="700" fill="#525252" fontFamily="system-ui, sans-serif">
+            <text x={70} y={214} fontSize="9" fill="#525252" fontFamily="system-ui, sans-serif">
+              Date: __________________   Marks: {config.questionCount * config.marksPerCorrect} (+{config.marksPerCorrect} / -{config.negativeMarks})
+            </text>
+
+            <line x1={58} y1={226} x2={494} y2={226} stroke="#d4d4d4" strokeWidth={0.8} />
+            <text x={70} y={244} fontSize="9" fontWeight="700" fill="#171717" fontFamily="system-ui, sans-serif">
               CANDIDATE SIGNATURE
             </text>
+            <text x={290} y={244} fontSize="9" fontWeight="700" fill="#171717" fontFamily="system-ui, sans-serif">
+              INVIGILATOR SIGNATURE
+            </text>
+            <line x1={276} y1={226} x2={276} y2={272} stroke="#d4d4d4" strokeWidth={0.8} />
+            <line x1={58} y1={272} x2={494} y2={272} stroke="#d4d4d4" strokeWidth={0.8} />
 
-            {/* Instructions Box */}
-            <rect
-              x={58}
-              y={230}
-              width={OMR_WIDTH - 116}
-              height={46}
-              fill="#f7f7f5"
-              stroke="#a3a3a3"
-              strokeWidth={0.8}
-            />
-            <text x={70} y={248} fontSize="9.5" fontWeight="700" fill="#171717" fontFamily="system-ui, sans-serif">
-              INSTRUCTIONS FOR MARKING:
+            {/* Marking guide inside left box */}
+            <rect x={59} y={273} width={434} height={58} fill="#f7f7f5" />
+            <text x={70} y={289} fontSize="8.5" fontWeight="700" fill="#171717" fontFamily="system-ui, sans-serif">
+              MARKING INSTRUCTIONS:
             </text>
-            <text x={70} y={263} fontSize="9" fill="#404040" fontFamily="system-ui, sans-serif">
-              1. Use BLUE or BLACK ballpoint pen only.   2. Darken the circle completely.   3. Do not fold, crease, or mark the 4 black corner squares.
+            <text x={70} y={303} fontSize="8.2" fill="#404040" fontFamily="system-ui, sans-serif">
+              • Use BLUE/BLACK ballpoint pen only.  • Darken one circle completely per row.
             </text>
-            {/* Correct vs wrong marking visual guide */}
-            <text x={582} y={256} fontSize="8.5" fontWeight="700" fill="#404040" fontFamily="system-ui, sans-serif">
-              RIGHT:
+            <text x={70} y={317} fontSize="8.2" fill="#404040" fontFamily="system-ui, sans-serif">
+              • Do not fold or mark corner squares.   RIGHT:
             </text>
-            <circle cx={622} cy={253} r={7} fill="#111111" stroke="#111111" strokeWidth={1} />
-            <text x={642} y={256} fontSize="8.5" fontWeight="700" fill="#404040" fontFamily="system-ui, sans-serif">
+            <circle cx={268} cy={314} r={6} fill="#111111" stroke="#111111" strokeWidth={1} />
+            <text x={286} y={317} fontSize="8.2" fill="#404040" fontFamily="system-ui, sans-serif">
               WRONG:
             </text>
-            <circle cx={686} cy={253} r={7} fill="none" stroke="#525252" strokeWidth={1} />
-            <path d="M681 253 L685 257 L692 249" stroke="#111111" strokeWidth={1.2} fill="none" />
-            <circle cx={708} cy={253} r={7} fill="none" stroke="#525252" strokeWidth={1} />
-            <path d="M704 249 L712 257 M712 249 L704 257" stroke="#111111" strokeWidth={1.2} />
+            <circle cx={332} cy={314} r={6} fill="none" stroke="#525252" strokeWidth={0.9} />
+            <path d="M328 314 L331 317 L337 310" stroke="#111111" strokeWidth={1.1} fill="none" />
+            <circle cx={352} cy={314} r={6} fill="none" stroke="#525252" strokeWidth={0.9} />
+            <path d="M348 310 L356 318 M356 310 L348 318" stroke="#111111" strokeWidth={1.1} />
+
+            {/* Right Box: 6-digit Roll Number Bubble Grid */}
+            {showRoll && (
+              <g>
+                <rect x={502} y={136} width={174} height={196} fill="none" stroke="#444444" strokeWidth={1} />
+                <text
+                  x={589}
+                  y={145}
+                  textAnchor="middle"
+                  fontSize="7.5"
+                  fontWeight="700"
+                  fill="#171717"
+                  fontFamily="system-ui, sans-serif"
+                >
+                  ROLL NUMBER
+                </text>
+                {layout.rollColumns.map((col) => (
+                  <g key={col.digitIndex}>
+                    <rect
+                      x={col.boxX}
+                      y={col.boxY}
+                      width={20}
+                      height={20}
+                      fill="#ffffff"
+                      stroke="#404040"
+                      strokeWidth={0.9}
+                    />
+                    {col.bubbles.map((b) => (
+                      <g key={b.option}>
+                        <circle
+                          cx={b.cx}
+                          cy={b.cy}
+                          r={b.r}
+                          fill="#ffffff"
+                          stroke="#525252"
+                          strokeWidth={0.85}
+                        />
+                        <text
+                          x={b.cx}
+                          y={b.cy + 2.4}
+                          textAnchor="middle"
+                          fontSize="6.5"
+                          fontWeight="600"
+                          fill="#525252"
+                          fontFamily="system-ui, sans-serif"
+                        >
+                          {b.option}
+                        </text>
+                      </g>
+                    ))}
+                  </g>
+                ))}
+              </g>
+            )}
+
+            {/* Far Right Box: Set Code Bubbles (A/B/C/D) */}
+            {showSet && (
+              <g>
+                <rect x={682} y={136} width={54} height={196} fill="none" stroke="#444444" strokeWidth={1} />
+                <text
+                  x={709}
+                  y={152}
+                  textAnchor="middle"
+                  fontSize="7.5"
+                  fontWeight="700"
+                  fill="#171717"
+                  fontFamily="system-ui, sans-serif"
+                >
+                  SET
+                </text>
+                <text
+                  x={709}
+                  y={163}
+                  textAnchor="middle"
+                  fontSize="7.5"
+                  fontWeight="700"
+                  fill="#171717"
+                  fontFamily="system-ui, sans-serif"
+                >
+                  CODE
+                </text>
+                {layout.setCodeBubbles.map((b) => {
+                  const isFilled = setCode === b.option;
+                  return (
+                    <g key={b.option}>
+                      <circle
+                        cx={b.cx}
+                        cy={b.cy}
+                        r={b.r}
+                        fill={isFilled ? '#1b365d' : '#ffffff'}
+                        stroke={isFilled ? '#1b365d' : '#404040'}
+                        strokeWidth={1.1}
+                      />
+                      <text
+                        x={b.cx}
+                        y={b.cy + 3}
+                        textAnchor="middle"
+                        fontSize="9"
+                        fontWeight="700"
+                        fill={isFilled ? '#ffffff' : '#171717'}
+                        fontFamily="system-ui, sans-serif"
+                      >
+                        {b.option}
+                      </text>
+                    </g>
+                  );
+                })}
+              </g>
+            )}
 
             {/* Answer Bubble Columns */}
             {layout.columnBoxes.map((box) => (
@@ -195,13 +294,7 @@ export const OmrSheetPrintable: React.FC<OmrSheetPrintableProps> = ({
                   stroke="#333333"
                   strokeWidth={1}
                 />
-                <rect
-                  x={box.x + 0.5}
-                  y={box.y + 0.5}
-                  width={box.width - 1}
-                  height={25}
-                  fill="#efefec"
-                />
+                <rect x={box.x + 0.5} y={box.y + 0.5} width={box.width - 1} height={25} fill="#efefec" />
                 <line
                   x1={box.x}
                   y1={box.y + 26}
@@ -234,12 +327,11 @@ export const OmrSheetPrintable: React.FC<OmrSheetPrintableProps> = ({
               </g>
             ))}
 
-            {/* Question Rows & Bubbles */}
+            {/* Question Rows */}
             {layout.rows.map((row, idx) => {
-              const isKeyRow = showAnswerKeyOverlay && config.answerKey[row.questionNumber];
+              const keyOpt = showAnswerKeyOverlay ? activeKey[row.questionNumber] : null;
               return (
                 <g key={row.questionNumber}>
-                  {/* Subtle zebra tint every 5 rows for easy human eye tracking */}
                   {idx % 5 === 4 && (
                     <line
                       x1={
@@ -265,7 +357,7 @@ export const OmrSheetPrintable: React.FC<OmrSheetPrintableProps> = ({
                     x={row.labelX}
                     y={row.y + 3.5}
                     textAnchor="end"
-                    fontSize="10.5"
+                    fontSize="10.2"
                     fontWeight="700"
                     fill="#171717"
                     fontFamily="system-ui, sans-serif"
@@ -273,7 +365,7 @@ export const OmrSheetPrintable: React.FC<OmrSheetPrintableProps> = ({
                     {row.questionNumber}.
                   </text>
                   {row.bubbles.map((b) => {
-                    const isFilledKey = isKeyRow === b.option;
+                    const isFilledKey = keyOpt === b.option;
                     return (
                       <g key={b.option}>
                         <circle
@@ -282,13 +374,13 @@ export const OmrSheetPrintable: React.FC<OmrSheetPrintableProps> = ({
                           r={b.r}
                           fill={isFilledKey ? '#1b365d' : '#ffffff'}
                           stroke={isFilledKey ? '#1b365d' : '#404040'}
-                          strokeWidth={1.15}
+                          strokeWidth={1.1}
                         />
                         <text
                           x={b.cx}
                           y={b.cy + 3}
                           textAnchor="middle"
-                          fontSize="8.5"
+                          fontSize="8.2"
                           fontWeight="700"
                           fill={isFilledKey ? '#ffffff' : '#404040'}
                           fontFamily="system-ui, sans-serif"
@@ -303,15 +395,15 @@ export const OmrSheetPrintable: React.FC<OmrSheetPrintableProps> = ({
             })}
 
             {/* Footer */}
-            <line x1={58} y1={1054} x2={OMR_WIDTH - 58} y2={1054} stroke="#d4d4d4" strokeWidth={0.8} />
+            <line x1={58} y1={1058} x2={OMR_WIDTH - 58} y2={1058} stroke="#d4d4d4" strokeWidth={0.8} />
             <text
               x={OMR_WIDTH / 2}
-              y={1074}
+              y={1077}
               textAnchor="middle"
-              fontSize="9"
+              fontSize="8.8"
               fill="#737373"
               fontFamily="system-ui, sans-serif"
-              letterSpacing="1"
+              letterSpacing="0.9"
             >
               OMR-{config.questionCount}Q-{config.optionCount}OPT · DO NOT STAPLE OR TEAR · KEEP ALL 4 CORNER SQUARES CLEAR
             </text>

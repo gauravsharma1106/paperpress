@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { ExamPaper, ExamTemplate, ExamSection, OmrConfig, PaperMode } from '@/types/exam';
 import {
   DEFAULT_TEMPLATE,
@@ -18,9 +18,9 @@ import { Step4Export } from '@/components/Step4Export';
 import { Step5OmrStudio } from '@/components/Step5OmrStudio';
 
 const STORAGE_KEY = 'paperpress_current_paper_v2';
+const MAX_HISTORY = 30;
 
 export default function Home() {
-  // Always start on Step 0 so the teacher chooses Normal Paper vs OMR-Based Test first!
   const [currentStep, setCurrentStep] = useState<number>(0);
   const [paperMode, setPaperMode] = useState<PaperMode>('standard');
   const [hasSavedDraft, setHasSavedDraft] = useState<boolean>(false);
@@ -44,6 +44,44 @@ export default function Home() {
       updatedAt: new Date().toISOString(),
     };
   });
+
+  // Undo / Redo history stack
+  const [historyPast, setHistoryPast] = useState<ExamPaper[]>([]);
+  const [historyFuture, setHistoryFuture] = useState<ExamPaper[]>([]);
+
+  const updatePaperWithHistory = useCallback((next: ExamPaper) => {
+    setPaper((prev) => {
+      setHistoryPast((p) => [...p.slice(-(MAX_HISTORY - 1)), prev]);
+      setHistoryFuture([]);
+      return next;
+    });
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    setHistoryPast((past) => {
+      if (past.length === 0) return past;
+      const previous = past[past.length - 1];
+      setPaper((cur) => {
+        setHistoryFuture((f) => [cur, ...f.slice(0, MAX_HISTORY - 1)]);
+        return previous;
+      });
+      setTemplate(previous.template);
+      return past.slice(0, -1);
+    });
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    setHistoryFuture((future) => {
+      if (future.length === 0) return future;
+      const next = future[0];
+      setPaper((cur) => {
+        setHistoryPast((p) => [...p.slice(-(MAX_HISTORY - 1)), cur]);
+        return next;
+      });
+      setTemplate(next.template);
+      return future.slice(1);
+    });
+  }, []);
 
   useEffect(() => {
     try {
@@ -73,11 +111,7 @@ export default function Home() {
 
   const handleSelectMode = (mode: PaperMode) => {
     setPaperMode(mode);
-    setPaper((prev) => ({
-      ...prev,
-      mode,
-      updatedAt: new Date().toISOString(),
-    }));
+    setPaper((prev) => ({ ...prev, mode, updatedAt: new Date().toISOString() }));
     setCurrentStep(1);
   };
 
@@ -87,48 +121,48 @@ export default function Home() {
 
   const handleTemplateChange = (updatedTemplate: ExamTemplate) => {
     setTemplate(updatedTemplate);
-    setPaper((prev) => ({
-      ...prev,
+    updatePaperWithHistory({
+      ...paper,
       template: updatedTemplate,
       title: updatedTemplate.examTitle,
       updatedAt: new Date().toISOString(),
-    }));
+    });
   };
 
   const handleQuestionsParsed = (sections: ExamSection[], updatedRawText: string) => {
     setRawText(updatedRawText);
     const marksSum = sections.reduce(
       (sum, sec) =>
-        sum +
-        sec.questions.reduce((qSum, q) => qSum + (q.marks !== undefined ? q.marks : 0), 0),
+        sum + sec.questions.reduce((qSum, q) => qSum + (q.marks !== undefined ? q.marks : 0), 0),
       0
     );
-
-    setPaper((prev) => ({
-      ...prev,
+    updatePaperWithHistory({
+      ...paper,
       sections,
       totalAllocatedMarks: marksSum,
       updatedAt: new Date().toISOString(),
-    }));
-
+    });
     setCurrentStep(3);
   };
 
   const handleUpdateOmrConfig = (omr: OmrConfig) => {
-    setPaper((prev) => ({
-      ...prev,
-      mode: 'omr',
-      omr,
-      updatedAt: new Date().toISOString(),
-    }));
+    setPaper((prev) => ({ ...prev, mode: 'omr', omr, updatedAt: new Date().toISOString() }));
     setPaperMode('omr');
+  };
+
+  const handleImportPaper = (imported: ExamPaper) => {
+    updatePaperWithHistory(imported);
+    setTemplate(imported.template);
+    if (imported.mode) setPaperMode(imported.mode);
   };
 
   const handleReset = () => {
     if (confirm('Reset the entire paper? Unsaved changes will be cleared.')) {
       setTemplate(DEFAULT_TEMPLATE);
       setRawText('');
-      const resetPaper: ExamPaper = {
+      setHistoryPast([]);
+      setHistoryFuture([]);
+      setPaper({
         id: `paper_${Date.now()}`,
         mode: paperMode,
         title: DEFAULT_TEMPLATE.examTitle,
@@ -143,8 +177,7 @@ export default function Home() {
         ],
         totalAllocatedMarks: 0,
         updatedAt: new Date().toISOString(),
-      };
-      setPaper(resetPaper);
+      });
       setHasSavedDraft(false);
       setCurrentStep(0);
       localStorage.removeItem(STORAGE_KEY);
@@ -191,12 +224,11 @@ export default function Home() {
     const parsedSections = parsePastedExamText(presetText);
     const marksSum = parsedSections.reduce(
       (sum, sec) =>
-        sum +
-        sec.questions.reduce((qSum, q) => qSum + (q.marks !== undefined ? q.marks : 0), 0),
+        sum + sec.questions.reduce((qSum, q) => qSum + (q.marks !== undefined ? q.marks : 0), 0),
       0
     );
 
-    setPaper({
+    updatePaperWithHistory({
       id: `paper_${Date.now()}`,
       mode: paperMode,
       title: newTemplate.examTitle,
@@ -262,7 +294,11 @@ export default function Home() {
         {currentStep === 3 && (
           <Step3Editor
             paper={paper}
-            onChange={setPaper}
+            onChange={updatePaperWithHistory}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            canUndo={historyPast.length > 0}
+            canRedo={historyFuture.length > 0}
             onNext={() => setCurrentStep(4)}
             onBack={() => setCurrentStep(2)}
           />
@@ -271,6 +307,7 @@ export default function Home() {
         {currentStep === 4 && (
           <Step4Export
             paper={paper}
+            onImportPaper={handleImportPaper}
             onBack={() => setCurrentStep(3)}
             onGoToOmr={() => {
               setPaperMode('omr');
