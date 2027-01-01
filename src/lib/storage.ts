@@ -135,7 +135,112 @@ export function getDescendantFolderIds(
   return set;
 }
 
-/** Deletes a folder (and optionally moves its questions to parent or deletes nested folders) */
+/** Moves a folder (and all its nested children/questions) under `newParentId`. Blocks cycles. */
+export function moveQuestionFolder(
+  folderId: string,
+  newParentId: string | null
+): { folders: QuestionBankFolder[]; ok: boolean; error?: string } {
+  const folders = loadQuestionFolders();
+  if (folderId === newParentId) {
+    return { folders, ok: false, error: 'Cannot move a folder into itself.' };
+  }
+  const descendants = getDescendantFolderIds(folderId, folders);
+  if (newParentId && descendants.has(newParentId)) {
+    return { folders, ok: false, error: 'Cannot move a folder into one of its own subfolders.' };
+  }
+  const updated = folders.map((f) =>
+    f.id === folderId ? { ...f, parentId: newParentId } : f
+  );
+  saveQuestionFolders(updated);
+  return { folders: updated, ok: true };
+}
+
+/** Recursively copies a folder tree (plus its questions) into `targetParentId`. Blocks self-nesting cycles. */
+export function copyQuestionFolder(
+  folderId: string,
+  targetParentId: string | null
+): {
+  folders: QuestionBankFolder[];
+  items: SavedQuestionBankItem[];
+  copiedFolderId?: string;
+  copiedCount: number;
+  ok: boolean;
+  error?: string;
+} {
+  const folders = loadQuestionFolders();
+  const items = loadQuestionBank();
+  const root = folders.find((f) => f.id === folderId);
+  if (!root) return { folders, items, copiedCount: 0, ok: false, error: 'Folder not found.' };
+
+  const descendants = getDescendantFolderIds(folderId, folders);
+  if (targetParentId && descendants.has(targetParentId)) {
+    return {
+      folders,
+      items,
+      copiedCount: 0,
+      ok: false,
+      error: 'Cannot copy a folder into itself or its own subfolder.',
+    };
+  }
+
+  const idMap = new Map<string, string>();
+  const newFolders: QuestionBankFolder[] = [];
+  const makeUniqueName = (base: string, parent: string | null) => {
+    const siblings = [...folders, ...newFolders].filter((f) => f.parentId === parent);
+    if (!siblings.some((s) => s.name.toLowerCase() === base.toLowerCase())) return base;
+    let n = 1;
+    let candidate = `${base} (Copy)`;
+    while (siblings.some((s) => s.name.toLowerCase() === candidate.toLowerCase())) {
+      n++;
+      candidate = `${base} (Copy ${n})`;
+    }
+    return candidate;
+  };
+
+  const cloneRecursive = (srcId: string, destParentId: string | null) => {
+    const src = folders.find((f) => f.id === srcId);
+    if (!src) return;
+    const newId = `fld_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    idMap.set(srcId, newId);
+    newFolders.push({
+      id: newId,
+      name: srcId === folderId ? makeUniqueName(src.name, destParentId) : src.name,
+      parentId: destParentId,
+      createdAt: new Date().toISOString(),
+    });
+    const children = folders.filter((f) => f.parentId === srcId);
+    for (const ch of children) cloneRecursive(ch.id, newId);
+  };
+
+  cloneRecursive(folderId, targetParentId);
+
+  const copiedItems: SavedQuestionBankItem[] = [];
+  for (const item of items) {
+    if (item.folderId && idMap.has(item.folderId)) {
+      copiedItems.push({
+        ...JSON.parse(JSON.stringify(item)),
+        id: `qb_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        folderId: idMap.get(item.folderId)!,
+        savedAt: new Date().toISOString(),
+      });
+    }
+  }
+
+  const nextFolders = [...folders, ...newFolders];
+  const nextItems = [...copiedItems, ...items];
+  saveQuestionFolders(nextFolders);
+  saveQuestionBank(nextItems);
+
+  return {
+    folders: nextFolders,
+    items: nextItems,
+    copiedFolderId: idMap.get(folderId),
+    copiedCount: copiedItems.length,
+    ok: true,
+  };
+}
+
+/** Deletes a folder (moves its questions up one level) */
 export function deleteQuestionFolder(id: string): {
   folders: QuestionBankFolder[];
   items: SavedQuestionBankItem[];
@@ -154,7 +259,6 @@ export function deleteQuestionFolder(id: string): {
   return { folders: nextFolders, items: nextItems };
 }
 
-/** Returns ordered breadcrumb ancestors from root down to folderId */
 export function getFolderPath(
   folderId: string | null | undefined,
   folders: QuestionBankFolder[]
@@ -180,7 +284,6 @@ export function formatFolderPathLabel(
   return path.map((f) => f.name).join(' / ');
 }
 
-/** Ensures a nested slash path like "Class X / English / First Flight / Dust of Snow" exists */
 export function ensureFolderPath(pathSegments: string[]): {
   folderId: string | null;
   folders: QuestionBankFolder[];
@@ -197,7 +300,18 @@ export function ensureFolderPath(pathSegments: string[]): {
   return { folderId: parentId, folders };
 }
 
-// ----------------- QUESTION BANK -----------------
+// ----------------- QUESTION BANK (WITH STRICT GLOBAL DUPLICATE PREVENTION) -----------------
+
+export function normalizeBankQuestionFingerprint(text: string): string {
+  return (text || '')
+    .toLowerCase()
+    .replace(/^\s*(?:q(?:uestion)?\.?\s*\d+[:.)\-]?|\d+[:.)\-])\s*/i, '')
+    .replace(/\[\s*\d+\s*(?:marks?|m|pts)?\s*\]/gi, ' ')
+    .replace(/\(\s*\d+\s*(?:marks?|m|pts)\s*\)/gi, ' ')
+    .replace(/[\[\](){}.,?!:;'"`“”‘’\-–—]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 export function loadQuestionBank(): SavedQuestionBankItem[] {
   if (typeof window === 'undefined') return [];
@@ -220,6 +334,10 @@ export function saveQuestionBank(items: SavedQuestionBankItem[]): void {
   }
 }
 
+/**
+ * Saves a single question into the bank, STRICTLY preventing duplicates across
+ * the ENTIRE Question Bank regardless of folder.
+ */
 export function addQuestionToBank(
   question: QuestionItem,
   meta: {
@@ -229,8 +347,25 @@ export function addQuestionToBank(
     difficulty?: DifficultyLevel;
     folderId?: string | null;
   }
-): SavedQuestionBankItem[] {
+): {
+  updated: SavedQuestionBankItem[];
+  duplicate: boolean;
+  existingFolderLabel?: string;
+} {
   const items = loadQuestionBank();
+  const folders = loadQuestionFolders();
+  const fp = normalizeBankQuestionFingerprint(question.text);
+
+  if (fp) {
+    const existing = items.find((i) => normalizeBankQuestionFingerprint(i.question.text) === fp);
+    if (existing) {
+      const existingFolderLabel = existing.folderId
+        ? formatFolderPathLabel(existing.folderId, folders)
+        : 'Root';
+      return { updated: items, duplicate: true, existingFolderLabel };
+    }
+  }
+
   const clonedQ: QuestionItem = JSON.parse(JSON.stringify(question));
   const newItem: SavedQuestionBankItem = {
     id: `qb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -244,12 +379,12 @@ export function addQuestionToBank(
   };
   const updated = [newItem, ...items];
   saveQuestionBank(updated);
-  return updated;
+  return { updated, duplicate: false };
 }
 
 /**
- * Bulk-saves an array of questions into the Question Bank (inside an optional folder),
- * skipping exact text duplicates inside the SAME folder (or globally if no folder).
+ * Bulk-saves questions into the bank, STRICTLY rejecting any duplicate question
+ * that already exists ANYWHERE in the Question Bank (or earlier in the same batch).
  */
 export function addQuestionsBatchToBank(
   questions: QuestionItem[],
@@ -262,20 +397,19 @@ export function addQuestionsBatchToBank(
   }
 ): { updated: SavedQuestionBankItem[]; addedCount: number; skippedCount: number } {
   const existing = loadQuestionBank();
-  const normalize = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
-  const targetFolder = meta.folderId ?? null;
   const seen = new Set(
     existing
-      .filter((i) => (i.folderId ?? null) === targetFolder)
-      .map((i) => normalize(i.question.text))
+      .map((i) => normalizeBankQuestionFingerprint(i.question.text))
+      .filter(Boolean)
   );
+  const targetFolder = meta.folderId ?? null;
 
   const toAdd: SavedQuestionBankItem[] = [];
   let skippedCount = 0;
 
   for (let idx = 0; idx < questions.length; idx++) {
     const q = questions[idx];
-    const key = normalize(q.text || '');
+    const key = normalizeBankQuestionFingerprint(q.text || '');
     if (!key || seen.has(key)) {
       skippedCount++;
       continue;

@@ -8,6 +8,7 @@ import {
   Menu,
   X,
   FileSpreadsheet,
+  Keyboard,
 } from 'lucide-react';
 
 interface NavbarProps {
@@ -17,6 +18,7 @@ interface NavbarProps {
   onSwitchMode: () => void;
   onReset: () => void;
   onLoadPreset: (presetType: 'science' | 'math' | 'hindi') => void;
+  onOpenShortcuts?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -26,6 +28,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onSwitchMode,
   onReset,
   onLoadPreset,
+  onOpenShortcuts,
 }) => {
   const [samplesOpen, setSamplesOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -162,7 +165,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={onSwitchMode}
                 className="sm:hidden px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider border border-[#d6d0c4] text-[#44403c]"
               >
-                {paperMode === 'omr' ? 'OMR' : 'Normal'}
+                {paperMode === 'omr' ? 'OMR' : paperMode === 'worksheet' ? 'Space' : 'Normal'}
               </button>
             )}
 
@@ -200,6 +203,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </>
               )}
             </div>
+
+            {onOpenShortcuts && (
+              <button
+                onClick={onOpenShortcuts}
+                className="hidden sm:flex items-center justify-center p-1.5 rounded-md text-[#78716c] hover:text-[#1c1917] hover:bg-[#f2efe9] transition-colors"
+                title="Keyboard shortcuts (?)"
+                aria-label="Keyboard shortcuts"
+              >
+                <Keyboard className="w-4 h-4" />
+              </button>
+            )}
 
             {currentStep > 0 && (
               <button
@@ -256,7 +270,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               }}
               className="w-full text-left px-3 py-2 rounded-md bg-[#f2efe9] text-[#1c1917] text-xs font-semibold"
             >
-              Switch Paper Type (Normal / OMR)
+              Switch Paper Type (Normal / Space / OMR)
             </button>
             <p className="text-[10px] font-semibold uppercase tracking-wider text-[#78716c] px-1 pt-1">
               Load Sample Paper
@@ -281,6 +295,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                 हिंदी / Bilingual Paper
               </button>
             </div>
+            {onOpenShortcuts && (
+              <button
+                onClick={onOpenShortcuts}
+                className="hidden sm:flex items-center justify-center p-1.5 rounded-md text-[#78716c] hover:text-[#1c1917] hover:bg-[#f2efe9] transition-colors"
+                title="Keyboard shortcuts (?)"
+                aria-label="Keyboard shortcuts"
+              >
+                <Keyboard className="w-4 h-4" />
+              </button>
+            )}
+
             {currentStep > 0 && (
               <div className="pt-2 border-t border-[#ece7dd]">
                 <button

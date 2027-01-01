@@ -99,13 +99,18 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
     setTimeout(() => setToastMsg(null), 2600);
   };
 
-  // Keyboard shortcuts: Ctrl+Z / Ctrl+Y for Undo/Redo
+  // Keyboard shortcuts: Ctrl+Z / Ctrl+Y / Ctrl+B / M / G
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       const inInput =
-        target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;
-      if ((e.ctrlKey || e.metaKey) && !inInput) {
+        target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable;
+      if (inInput) return;
+
+      if (e.ctrlKey || e.metaKey) {
         if (e.key.toLowerCase() === 'z' && !e.shiftKey && onUndo && canUndo) {
           e.preventDefault();
           onUndo();
@@ -116,6 +121,20 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
         ) {
           e.preventDefault();
           onRedo();
+        } else if (e.key.toLowerCase() === 'b') {
+          e.preventDefault();
+          setBankOpen((v) => !v);
+        }
+        return;
+      }
+
+      if (!e.altKey) {
+        if (e.key.toLowerCase() === 'm') {
+          setInteractiveEdit((v) => !v);
+          setMultiSelectMode(false);
+        } else if (e.key.toLowerCase() === 'g') {
+          setInteractiveEdit(true);
+          setMultiSelectMode((v) => !v);
         }
       }
     };
@@ -447,16 +466,20 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
     if (!saveFolderTarget) return;
     if (saveFolderTarget.singleId && saveFolderTarget.questions.length === 1) {
       const q = saveFolderTarget.questions[0];
-      addQuestionToBank(q, {
+      const res = addQuestionToBank(q, {
         subject: paper.template.metadata.subject,
         gradeClass: paper.template.metadata.gradeClass,
         chapter: q.chapter || pathLabel,
         difficulty: q.difficulty || 'medium',
         folderId,
       });
-      setSavedNoticeId(saveFolderTarget.singleId);
-      setTimeout(() => setSavedNoticeId(null), 1600);
-      showToast(`Saved Q${q.number} → ${pathLabel}`);
+      if (res.duplicate) {
+        showToast(`Duplicate blocked — Q${q.number} already exists in "${res.existingFolderLabel}"`);
+      } else {
+        setSavedNoticeId(saveFolderTarget.singleId);
+        setTimeout(() => setSavedNoticeId(null), 1600);
+        showToast(`Saved Q${q.number} → ${pathLabel}`);
+      }
     } else {
       const { addedCount, skippedCount } = addQuestionsBatchToBank(
         saveFolderTarget.questions,
@@ -470,11 +493,11 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
       if (addedCount > 0) {
         showToast(
           `Saved ${addedCount} question${addedCount > 1 ? 's' : ''} → ${pathLabel}${
-            skippedCount > 0 ? ` (${skippedCount} already there)` : ''
+            skippedCount > 0 ? ` (${skippedCount} duplicate${skippedCount > 1 ? 's' : ''} skipped)` : ''
           }`
         );
       } else {
-        showToast(`All ${skippedCount} questions already exist in ${pathLabel}`);
+        showToast(`Blocked: all ${skippedCount} question(s) already exist in Question Bank`);
       }
     }
     setSaveFolderTarget(null);
@@ -1262,28 +1285,63 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
                       )}
                     </div>
 
-                    <label className="inline-flex items-center gap-1 text-[11px] text-[#57534e]">
-                      <span>Ans lines:</span>
-                      <select
-                        value={q.answerLines === undefined ? 'auto' : String(q.answerLines)}
-                        onChange={(e) =>
-                          updateQuestion(activeSection.id, q.id, {
-                            answerLines:
-                              e.target.value === 'auto' ? undefined : parseInt(e.target.value, 10),
-                          })
-                        }
-                        className="border border-[#d6d0c4] rounded px-1 py-0.5 text-[11px] bg-white tabular-nums"
-                      >
-                        <option value="auto">Auto</option>
-                        <option value="0">0</option>
-                        <option value="2">2</option>
-                        <option value="3">3</option>
-                        <option value="4">4</option>
-                        <option value="6">6</option>
-                        <option value="8">8</option>
-                        <option value="10">10</option>
-                      </select>
-                    </label>
+                    {(() => {
+                      const effectiveLines =
+                        q.answerLines !== undefined
+                          ? q.answerLines
+                          : answerSpaceEnabled
+                          ? answerSpaceLines
+                          : 0;
+                      const isCustom = q.answerLines !== undefined;
+                      return (
+                        <div className="inline-flex items-center gap-1.5 text-[11px] bg-[#f8f5ef] border border-[#e0dbd1] rounded-md px-2 py-1">
+                          <span className="text-[#57534e] font-medium">Ans lines:</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateQuestion(activeSection.id, q.id, {
+                                answerLines: Math.max(0, effectiveLines - 1),
+                              })
+                            }
+                            className="w-5 h-5 rounded bg-white border border-[#d6d0c4] hover:bg-[#e9e4da] font-bold text-[#1c1917] leading-none flex items-center justify-center"
+                            title="Decrease answer spacing for this question"
+                          >
+                            −
+                          </button>
+                          <span
+                            className={`w-5 text-center font-bold tabular-nums ${
+                              effectiveLines > 0 ? 'text-[#2d6a4f]' : 'text-[#a8a29e]'
+                            }`}
+                          >
+                            {effectiveLines}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateQuestion(activeSection.id, q.id, {
+                                answerLines: Math.min(16, effectiveLines + 1),
+                              })
+                            }
+                            className="w-5 h-5 rounded bg-white border border-[#d6d0c4] hover:bg-[#e9e4da] font-bold text-[#1c1917] leading-none flex items-center justify-center"
+                            title="Increase answer spacing for this question"
+                          >
+                            +
+                          </button>
+                          {isCustom && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateQuestion(activeSection.id, q.id, { answerLines: undefined })
+                              }
+                              className="text-[10px] text-[#1b365d] hover:underline ml-0.5"
+                              title="Reset to paper default spacing"
+                            >
+                              auto
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {q.options && q.options.length > 0 && (
@@ -1561,8 +1619,8 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
             <div className="px-3 py-1 border-t border-[#e0dbd1] bg-[#f8f5ef] text-[10px] text-[#78716c] flex items-center justify-between flex-shrink-0">
               <span>
                 {interactiveEdit
-                  ? 'Shift+Click or Multi to select many · Center & Equal-Gap guides snap automatically'
-                  : 'Pinch or Ctrl+Scroll here to zoom preview only'}
+                  ? 'Click & drag to move · Arrow keys nudge (Shift = 10px) · Double-click text to edit'
+                  : 'Pinch or Ctrl+Scroll to zoom preview · Press M for Move mode · ? for shortcuts'}
               </span>
               <span className="tabular-nums">{Math.round(activeScale * 100)}%</span>
             </div>

@@ -11,10 +11,13 @@ import {
   createQuestionFolder,
   renameQuestionFolder,
   deleteQuestionFolder,
+  moveQuestionFolder,
+  copyQuestionFolder,
   saveQuestionFolders,
   getDescendantFolderIds,
   getFolderPath,
   formatFolderPathLabel,
+  normalizeBankQuestionFingerprint,
   exportJsonDownload,
 } from '@/lib/storage';
 import {
@@ -28,9 +31,12 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  FolderInput,
+  Copy,
   ChevronRight,
   ChevronDown,
   Pencil,
+  Check,
 } from 'lucide-react';
 
 interface QuestionBankModalProps {
@@ -52,7 +58,7 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
 }) => {
   const [items, setItems] = useState<SavedQuestionBankItem[]>([]);
   const [folders, setFolders] = useState<QuestionBankFolder[]>([]);
-  const [activeFolderId, setActiveFolderId] = useState<string | null>(null); // null = All Questions
+  const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState('');
   const [difficultyFilter, setDifficultyFilter] = useState('all');
@@ -62,11 +68,24 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
   const [newFolderName, setNewFolderName] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Move / Copy folder modal state
+  const [folderAction, setFolderAction] = useState<{
+    mode: 'move' | 'copy';
+    folderId: string;
+    destParentId: string | null;
+  } | null>(null);
+
   const importRef = useRef<HTMLInputElement>(null);
 
+  const showNotice = (msg: string) => {
+    setNotice(msg);
+    setTimeout(() => setNotice(null), 2800);
+  };
+
   const refresh = () => {
-    const loadedFolders = loadQuestionFolders();
-    setFolders(loadedFolders);
+    setFolders(loadQuestionFolders());
     setItems(loadQuestionBank());
   };
 
@@ -76,10 +95,10 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
       setSelectedIds([]);
       setAddingUnderId(null);
       setRenamingId(null);
+      setFolderAction(null);
     }
   }, [open]);
 
-  // Expand all ancestors when active folder changes
   useEffect(() => {
     if (!activeFolderId) return;
     const path = getFolderPath(activeFolderId, folders);
@@ -96,10 +115,7 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
     const counts = new Map<string, number>();
     for (const f of folders) {
       const desc = getDescendantFolderIds(f.id, folders);
-      counts.set(
-        f.id,
-        items.filter((i) => i.folderId && desc.has(i.folderId)).length
-      );
+      counts.set(f.id, items.filter((i) => i.folderId && desc.has(i.folderId)).length);
     }
     return counts;
   }, [folders, items]);
@@ -133,7 +149,24 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
     });
   }, [items, folders, activeFolderId, includeSubfolders, query, difficultyFilter]);
 
+  const orderedFoldersForPicker = useMemo(() => {
+    const out: Array<{ folder: QuestionBankFolder; depth: number }> = [];
+    const walk = (parentId: string | null, depth: number) => {
+      const children = folders
+        .filter((f) => f.parentId === parentId)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      for (const ch of children) {
+        out.push({ folder: ch, depth });
+        walk(ch.id, depth + 1);
+      }
+    };
+    walk(null, 0);
+    return out;
+  }, [folders]);
+
   if (!open) return null;
+
+  const activeFolder = folders.find((f) => f.id === activeFolderId) || null;
 
   const toggleExpand = (id: string) => {
     setExpandedIds((prev) => {
@@ -156,6 +189,7 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
     setActiveFolderId(res.folder.id);
     setNewFolderName('');
     setAddingUnderId(null);
+    showNotice(`Created "${res.folder.name}"`);
   };
 
   const commitRename = () => {
@@ -174,6 +208,50 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
     setFolders(res.folders);
     setItems(res.items);
     if (activeFolderId === f.id) setActiveFolderId(f.parentId);
+    showNotice(`Deleted "${f.name}"`);
+  };
+
+  const handleConfirmFolderAction = () => {
+    if (!folderAction) return;
+    const srcFolder = folders.find((f) => f.id === folderAction.folderId);
+    if (folderAction.mode === 'move') {
+      const res = moveQuestionFolder(folderAction.folderId, folderAction.destParentId);
+      if (!res.ok) {
+        alert(res.error || 'Could not move folder.');
+        return;
+      }
+      setFolders(res.folders);
+      if (folderAction.destParentId) {
+        setExpandedIds((prev) => new Set(prev).add(folderAction.destParentId!));
+      }
+      showNotice(
+        `Moved "${srcFolder?.name}" → ${
+          folderAction.destParentId
+            ? formatFolderPathLabel(folderAction.destParentId, res.folders)
+            : 'Root'
+        }`
+      );
+    } else {
+      const res = copyQuestionFolder(folderAction.folderId, folderAction.destParentId);
+      if (!res.ok) {
+        alert(res.error || 'Could not copy folder.');
+        return;
+      }
+      setFolders(res.folders);
+      setItems(res.items);
+      if (folderAction.destParentId) {
+        setExpandedIds((prev) => new Set(prev).add(folderAction.destParentId!));
+      }
+      if (res.copiedFolderId) setActiveFolderId(res.copiedFolderId);
+      showNotice(
+        `Copied "${srcFolder?.name}" (${res.copiedCount} questions) → ${
+          folderAction.destParentId
+            ? formatFolderPathLabel(folderAction.destParentId, res.folders)
+            : 'Root'
+        }`
+      );
+    }
+    setFolderAction(null);
   };
 
   const toggleSelect = (id: string) => {
@@ -194,20 +272,45 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
     if (!file) return;
     try {
       const parsed = JSON.parse(await file.text());
-      if (Array.isArray(parsed)) {
-        const merged = [...parsed, ...items];
-        saveQuestionBank(merged);
-        setItems(merged);
-      } else if (parsed && Array.isArray(parsed.items)) {
-        const nextFolders = Array.isArray(parsed.folders)
-          ? [...folders, ...parsed.folders.filter((nf: QuestionBankFolder) => !folders.some((ef) => ef.id === nf.id))]
-          : folders;
+      const incomingItems: SavedQuestionBankItem[] = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed?.items)
+        ? parsed.items
+        : [];
+      const incomingFolders: QuestionBankFolder[] = Array.isArray(parsed?.folders)
+        ? parsed.folders
+        : [];
+
+      if (incomingFolders.length > 0) {
+        const nextFolders = [
+          ...folders,
+          ...incomingFolders.filter((nf) => !folders.some((ef) => ef.id === nf.id)),
+        ];
         saveQuestionFolders(nextFolders);
         setFolders(nextFolders);
-        const mergedItems = [...parsed.items, ...items];
-        saveQuestionBank(mergedItems);
-        setItems(mergedItems);
       }
+
+      // Strictly block duplicate questions on import too!
+      const seen = new Set(items.map((i) => normalizeBankQuestionFingerprint(i.question.text)));
+      const uniqueIncoming: SavedQuestionBankItem[] = [];
+      let skipped = 0;
+      for (const inc of incomingItems) {
+        const fp = normalizeBankQuestionFingerprint(inc.question?.text || '');
+        if (!fp || seen.has(fp)) {
+          skipped++;
+          continue;
+        }
+        seen.add(fp);
+        uniqueIncoming.push(inc);
+      }
+      const mergedItems = [...uniqueIncoming, ...items];
+      saveQuestionBank(mergedItems);
+      setItems(mergedItems);
+      showNotice(
+        `Imported ${uniqueIncoming.length} new question(s)${
+          skipped > 0 ? `, skipped ${skipped} duplicate(s)` : ''
+        }`
+      );
     } catch {
       alert('Invalid Question Bank JSON file.');
     }
@@ -244,8 +347,8 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
       return (
         <div key={f.id}>
           <div
-            style={{ paddingLeft: `${8 + depth * 14}px` }}
-            className={`group flex items-center gap-1 pr-1.5 py-1.5 rounded text-xs cursor-pointer transition-colors ${
+            style={{ paddingLeft: `${6 + depth * 13}px` }}
+            className={`group flex items-center gap-0.5 pr-1 py-1.5 rounded text-xs cursor-pointer transition-colors ${
               isActive
                 ? 'bg-[#eef2f6] text-[#1b365d] font-semibold'
                 : 'text-[#44403c] hover:bg-[#f2efe9]'
@@ -294,12 +397,12 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
                   <Folder className="w-3.5 h-3.5 text-[#78716c] flex-shrink-0" />
                 )}
                 <span className="truncate">{f.name}</span>
-                <span className="text-[10px] text-[#a8a29e] tabular-nums ml-auto">{count}</span>
+                <span className="text-[10px] text-[#a8a29e] tabular-nums ml-auto pr-0.5">{count}</span>
               </button>
             )}
 
-            {/* Hover actions: Add subfolder / Rename / Delete */}
-            <div className="hidden group-hover:flex items-center gap-0.5 flex-shrink-0">
+            {/* Always-visible quick subfolder button (super easy on desktop & mobile!) */}
+            {renamingId !== f.id && (
               <button
                 type="button"
                 onClick={(e) => {
@@ -308,41 +411,17 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
                   setExpandedIds((prev) => new Set(prev).add(f.id));
                   setNewFolderName('');
                 }}
-                className="p-0.5 text-[#57534e] hover:text-[#1b365d]"
-                title="Add subfolder"
+                className="p-0.5 rounded text-[#78716c] hover:text-[#1b365d] hover:bg-white/80 flex-shrink-0"
+                title={`Add subfolder inside "${f.name}"`}
               >
-                <FolderPlus className="w-3 h-3" />
+                <FolderPlus className="w-3.5 h-3.5" />
               </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setRenamingId(f.id);
-                  setRenameText(f.name);
-                }}
-                className="p-0.5 text-[#57534e] hover:text-[#1b365d]"
-                title="Rename"
-              >
-                <Pencil className="w-2.5 h-2.5" />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleDeleteFolder(f);
-                }}
-                className="p-0.5 text-[#57534e] hover:text-red-700"
-                title="Delete folder"
-              >
-                <Trash2 className="w-2.5 h-2.5" />
-              </button>
-            </div>
+            )}
           </div>
 
-          {/* Inline new subfolder input */}
           {addingUnderId === f.id && (
             <div
-              style={{ paddingLeft: `${26 + depth * 14}px` }}
+              style={{ paddingLeft: `${22 + depth * 13}px` }}
               className="pr-2 py-1 flex items-center gap-1"
             >
               <input
@@ -353,7 +432,7 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
                   if (e.key === 'Enter') commitNewFolder();
                   if (e.key === 'Escape') setAddingUnderId(null);
                 }}
-                placeholder="Subfolder name..."
+                placeholder={`Subfolder in ${f.name}...`}
                 className="flex-1 min-w-0 px-2 py-1 text-[11px] border border-[#1b365d] rounded bg-white"
               />
               <button
@@ -374,6 +453,10 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
 
   const breadcrumbs = getFolderPath(activeFolderId, folders);
 
+  const disabledForFolderAction = folderAction
+    ? getDescendantFolderIds(folderAction.folderId, folders)
+    : new Set<string>();
+
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-2 sm:p-5 print:hidden">
       <div className="bg-[#fffefc] rounded-xl border border-[#dcd6ca] shadow-2xl max-w-5xl w-full h-[88vh] flex flex-col overflow-hidden">
@@ -384,13 +467,18 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
             <h2 className="font-display text-lg font-bold text-[#1c1917]">
               Question Bank ({items.length})
             </h2>
+            {notice && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#edf5f0] border border-[#b7dcc6] text-[#2d6a4f] text-[11px] font-medium">
+                <Check className="w-3 h-3" /> {notice}
+              </span>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {onSaveAllCurrent && currentQuestionCount > 0 && (
               <button
                 onClick={() => {
                   onSaveAllCurrent();
-                  setTimeout(refresh, 100);
+                  setTimeout(refresh, 150);
                 }}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#1b365d] hover:bg-[#142847] text-white text-[11px] font-medium"
               >
@@ -417,7 +505,11 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
             >
               <Download className="w-3 h-3" /> Export
             </button>
-            <button onClick={onClose} className="p-1 text-[#57534e] hover:text-[#1c1917]" aria-label="Close">
+            <button
+              onClick={onClose}
+              className="p-1 text-[#57534e] hover:text-[#1c1917]"
+              aria-label="Close"
+            >
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -425,24 +517,88 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
 
         {/* Body: Left Folder Tree + Right Question List */}
         <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
-          {/* Left sidebar: Multi-level Folders */}
-          <aside className="md:w-64 lg:w-72 border-b md:border-b-0 md:border-r border-[#e0dbd1] bg-[#faf8f4] flex flex-col max-h-48 md:max-h-none overflow-hidden flex-shrink-0">
-            <div className="px-3 py-2 border-b border-[#ece7dd] flex items-center justify-between">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#78716c]">
-                Folders (Class → Book → Ch.)
-              </span>
+          <aside className="md:w-72 border-b md:border-b-0 md:border-r border-[#e0dbd1] bg-[#faf8f4] flex flex-col max-h-56 md:max-h-none overflow-hidden flex-shrink-0">
+            {/* Easy, always-visible folder creation strip */}
+            <div className="px-2.5 py-2 border-b border-[#ece7dd] flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => {
                   setAddingUnderId('root');
                   setNewFolderName('');
                 }}
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#d6d0c4] bg-white hover:bg-[#e9e4da] text-[10px] font-semibold text-[#1b365d]"
-                title="Create new Class / root folder"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#1b365d] bg-[#1b365d] text-white text-[10.5px] font-medium"
               >
-                <FolderPlus className="w-3 h-3" /> New
+                <FolderPlus className="w-3 h-3" /> New Folder
               </button>
+              {activeFolder && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddingUnderId(activeFolder.id);
+                    setExpandedIds((prev) => new Set(prev).add(activeFolder.id));
+                    setNewFolderName('');
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#d6d0c4] bg-white hover:bg-[#e9e4da] text-[10.5px] font-medium text-[#1c1917] max-w-[140px] truncate"
+                  title={`Create subfolder inside ${activeFolder.name}`}
+                >
+                  <Plus className="w-3 h-3 flex-shrink-0" />
+                  <span className="truncate">In {activeFolder.name}</span>
+                </button>
+              )}
             </div>
+
+            {/* Always-visible Move / Copy / Rename / Delete strip for selected folder */}
+            {activeFolder && (
+              <div className="px-2.5 py-1.5 border-b border-[#ece7dd] bg-[#f2efe9] flex items-center justify-between gap-1 text-[10.5px]">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFolderAction({
+                      mode: 'move',
+                      folderId: activeFolder.id,
+                      destParentId: activeFolder.parentId,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border border-[#d6d0c4] hover:bg-[#eef2f6] text-[#1b365d] font-medium"
+                  title="Move folder into another folder"
+                >
+                  <FolderInput className="w-3 h-3" /> Move
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFolderAction({
+                      mode: 'copy',
+                      folderId: activeFolder.id,
+                      destParentId: activeFolder.parentId,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border border-[#d6d0c4] hover:bg-[#edf5f0] text-[#2d6a4f] font-medium"
+                  title="Copy folder (with subfolders & questions) into another folder"
+                >
+                  <Copy className="w-3 h-3" /> Copy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRenamingId(activeFolder.id);
+                    setRenameText(activeFolder.name);
+                  }}
+                  className="p-1 rounded bg-white border border-[#d6d0c4] text-[#44403c] hover:text-[#1b365d]"
+                  title="Rename folder"
+                >
+                  <Pencil className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteFolder(activeFolder)}
+                  className="p-1 rounded bg-white border border-[#d6d0c4] text-[#44403c] hover:text-red-700"
+                  title="Delete folder"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
+            )}
 
             <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
               <button
@@ -488,7 +644,7 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
 
               {folders.length === 0 && addingUnderId !== 'root' && (
                 <p className="text-[11px] text-[#78716c] px-2 pt-3 leading-snug">
-                  Create nested folders like <strong>Class X → English → Book 1 → Poems → Dust of Snow</strong> to organize chapters.
+                  Click <strong>New Folder</strong> above to create Class → Subject → Book → Chapter/Poem folders.
                 </p>
               )}
             </div>
@@ -496,7 +652,6 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
 
           {/* Right main area */}
           <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
-            {/* Breadcrumb + Search */}
             <div className="px-4 py-2.5 border-b border-[#ece7dd] space-y-2 flex-shrink-0">
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <div className="flex items-center flex-wrap gap-1 text-[#57534e]">
@@ -554,7 +709,6 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
                 </select>
               </div>
 
-              {/* Direct folder/chapter quick-jump matches when searching */}
               {matchingFolders.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
                   <span className="text-[#78716c]">Open folder:</span>
@@ -575,12 +729,11 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
               )}
             </div>
 
-            {/* Question List */}
             <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
               {filtered.length === 0 ? (
                 <div className="text-center py-12 text-xs text-[#78716c]">
                   {items.length === 0
-                    ? 'Your Question Bank is empty. Click "Save All" or the bookmark icon on any question in Step 3.'
+                    ? 'Your Question Bank is empty. Duplicates are automatically blocked when saving.'
                     : 'No questions inside this folder / filter yet.'}
                 </div>
               ) : (
@@ -618,13 +771,12 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
                           <span className="text-[#78716c] tabular-nums">
                             {item.question.marks ?? 0} marks · {item.question.type.toUpperCase()}
                           </span>
-                          {/* Move folder inline */}
                           {folders.length > 0 && (
                             <select
                               value={item.folderId || ''}
                               onChange={(e) => handleMoveItem(item.id, e.target.value || null)}
                               className="ml-auto text-[10px] border border-[#e0dbd1] rounded px-1 py-0.5 bg-[#faf8f4] text-[#57534e]"
-                              title="Move to folder"
+                              title="Move question to folder"
                             >
                               <option value="">Move: Root</option>
                               {folders.map((f) => (
@@ -664,7 +816,6 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
           </div>
         </div>
 
-        {/* Footer when items selected */}
         {selectedIds.length > 0 && (
           <div className="px-4 py-3 border-t border-[#e0dbd1] bg-[#f8f5ef] flex items-center justify-between flex-shrink-0">
             <span className="text-xs font-medium text-[#44403c] tabular-nums">
@@ -679,6 +830,91 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
           </div>
         )}
       </div>
+
+      {/* Move / Copy Folder Picker Dialog */}
+      {folderAction && (
+        <div className="fixed inset-0 z-[70] bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-[#fffefc] rounded-xl border border-[#dcd6ca] shadow-2xl max-w-md w-full overflow-hidden">
+            <div className="px-4 py-3 border-b border-[#e0dbd1] bg-[#f8f5ef] flex items-center justify-between">
+              <h3 className="font-display text-base font-bold text-[#1c1917]">
+                {folderAction.mode === 'move' ? 'Move Folder' : 'Copy Folder'}
+              </h3>
+              <button
+                onClick={() => setFolderAction(null)}
+                className="p-1 text-[#57534e] hover:text-[#1c1917]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-3 text-xs">
+              <p className="text-[#57534e]">
+                Choose destination for{' '}
+                <strong className="text-[#1c1917]">
+                  &ldquo;{folders.find((f) => f.id === folderAction.folderId)?.name}&rdquo;
+                </strong>
+                {folderAction.mode === 'copy'
+                  ? ' (includes all subfolders & questions)'
+                  : ''}
+                :
+              </p>
+
+              <div className="border border-[#e0dbd1] rounded-md max-h-60 overflow-y-auto bg-white divide-y divide-[#f2efe9]">
+                <button
+                  type="button"
+                  onClick={() => setFolderAction({ ...folderAction, destParentId: null })}
+                  className={`w-full text-left px-3 py-2 flex items-center gap-2 ${
+                    folderAction.destParentId === null
+                      ? 'bg-[#eef2f6] text-[#1b365d] font-semibold'
+                      : 'text-[#44403c] hover:bg-[#faf8f4]'
+                  }`}
+                >
+                  <Folder className="w-3.5 h-3.5" />
+                  <span>Root (Top level)</span>
+                  {folderAction.destParentId === null && <Check className="w-3.5 h-3.5 ml-auto" />}
+                </button>
+                {orderedFoldersForPicker.map(({ folder, depth }) => {
+                  const disabled = disabledForFolderAction.has(folder.id);
+                  const active = folderAction.destParentId === folder.id;
+                  return (
+                    <button
+                      key={folder.id}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => setFolderAction({ ...folderAction, destParentId: folder.id })}
+                      style={{ paddingLeft: `${12 + depth * 18}px` }}
+                      className={`w-full text-left pr-3 py-1.5 flex items-center gap-1.5 ${
+                        disabled
+                          ? 'opacity-35 cursor-not-allowed'
+                          : active
+                          ? 'bg-[#eef2f6] text-[#1b365d] font-semibold'
+                          : 'text-[#44403c] hover:bg-[#faf8f4]'
+                      }`}
+                    >
+                      <Folder className="w-3.5 h-3.5 text-[#b44c2a]/80 flex-shrink-0" />
+                      <span className="truncate">{folder.name}</span>
+                      {active && <Check className="w-3.5 h-3.5 ml-auto" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="px-4 py-3 border-t border-[#e0dbd1] bg-[#f8f5ef] flex justify-end gap-2">
+              <button
+                onClick={() => setFolderAction(null)}
+                className="px-3 py-1.5 rounded border border-[#d6d0c4] bg-white text-xs font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirmFolderAction}
+                className="px-3.5 py-1.5 rounded bg-[#1b365d] hover:bg-[#142847] text-white text-xs font-medium"
+              >
+                {folderAction.mode === 'move' ? 'Move Here' : 'Copy Here'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

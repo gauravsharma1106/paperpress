@@ -208,6 +208,8 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
   const usablePageHeight = pageDims.h - padding.top - padding.bottom - footerHeight;
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  // Inline text editing only activates on DOUBLE-CLICK so single click ALWAYS selects & drags!
+  const [editingTextKey, setEditingTextKey] = useState<string | null>(null);
   // Draft overrides during live pointer drag so Undo/Redo pushes ONE clean snapshot on pointerup!
   const [draftOverrides, setDraftOverrides] = useState<Record<string, ElementOverride> | null>(null);
   const [activePageGuides, setActivePageGuides] = useState<{
@@ -217,6 +219,7 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
   } | null>(null);
 
   const effectiveOverrides = draftOverrides || layoutOverrides;
+  const suppressClearClickRef = useRef<boolean>(false);
 
   const sheetRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const elementRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -227,6 +230,8 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
     mode: 'move' | 'resize';
     startX: number;
     startY: number;
+    moved: boolean;
+    toggleOnClick: boolean;
     origOverrides: Record<string, ElementOverride>;
     origRects: Record<string, { left: number; top: number; right: number; bottom: number; width: number; height: number; cx: number; cy: number }>;
     siblingRects: Array<{ id: string; left: number; top: number; right: number; bottom: number; cx: number; cy: number }>;
@@ -236,6 +241,7 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
   useEffect(() => {
     if (!interactive) {
       setSelectedIds([]);
+      setEditingTextKey(null);
       setActivePageGuides(null);
       setDraftOverrides(null);
     }
@@ -244,6 +250,73 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
   useEffect(() => {
     onSelectionChange?.(selectedIds);
   }, [selectedIds, onSelectionChange]);
+
+  // Arrow-key nudging, Escape, Ctrl+A, Ctrl+0 for selected elements in Move / Edit mode!
+  useEffect(() => {
+    if (!interactive || !onCommitOverrides) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const typing =
+        Boolean(editingTextKey) ||
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT' ||
+        target?.isContentEditable;
+      if (typing) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        const allIds = Object.keys(elementRefs.current).filter((id) =>
+          Boolean(elementRefs.current[id])
+        );
+        setSelectedIds(allIds);
+        return;
+      }
+
+      if (selectedIds.length === 0) return;
+
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setSelectedIds([]);
+        setEditingTextKey(null);
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key === '0') {
+        e.preventDefault();
+        const next: Record<string, ElementOverride> = { ...layoutOverrides };
+        for (const id of selectedIds) delete next[id];
+        onCommitOverrides(next);
+        return;
+      }
+
+      const step = e.shiftKey ? 10 : 2;
+      let ndx = 0;
+      let ndy = 0;
+      if (e.key === 'ArrowLeft') ndx = -step;
+      else if (e.key === 'ArrowRight') ndx = step;
+      else if (e.key === 'ArrowUp') ndy = -step;
+      else if (e.key === 'ArrowDown') ndy = step;
+      else return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      const next: Record<string, ElementOverride> = { ...layoutOverrides };
+      for (const id of selectedIds) {
+        const cur = next[id] || {};
+        next[id] = {
+          ...cur,
+          dx: (cur.dx || 0) + ndx,
+          dy: (cur.dy || 0) + ndy,
+        };
+      }
+      onCommitOverrides(next);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [interactive, selectedIds, editingTextKey, layoutOverrides, onCommitOverrides]);
 
   const measureRectInSheet = (el: HTMLElement, sheet: HTMLElement, scaleVal: number) => {
     const er = el.getBoundingClientRect();
@@ -272,6 +345,11 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
     const handleMove = (e: PointerEvent) => {
       const drag = dragRef.current;
       if (!drag) return;
+      const screenMove = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
+      if (!drag.moved && screenMove < 3) return;
+      drag.moved = true;
+      suppressClearClickRef.current = true;
+
       const denom = Math.max(0.2, activeScaleValue);
       let dx = (e.clientX - drag.startX) / denom;
       let dy = (e.clientY - drag.startY) / denom;
@@ -411,8 +489,18 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
       const drag = dragRef.current;
       dragRef.current = null;
       setActivePageGuides(null);
-      if (drag?.latestDraft) {
+      if (drag?.moved && drag.latestDraft) {
         onCommitOverrides(drag.latestDraft);
+        // Prevent trailing synthetic click from clearing selection!
+        setTimeout(() => {
+          suppressClearClickRef.current = false;
+        }, 60);
+      } else if (drag && !drag.moved && drag.toggleOnClick) {
+        // Pure click (no drag) in Multi / Shift mode -> toggle off cleanly
+        setSelectedIds((prev) => prev.filter((x) => x !== drag.primaryId));
+        setTimeout(() => {
+          suppressClearClickRef.current = false;
+        }, 60);
       }
       setDraftOverrides(null);
     };
@@ -434,23 +522,31 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
     mode: 'move' | 'resize'
   ) => {
     if (!interactive || !onCommitOverrides) return;
-    if ((e.target as HTMLElement).isContentEditable) return;
+    // Only bail out if THIS specific text block is actively in inline-edit mode
+    if (editingTextKey && (e.target as HTMLElement).isContentEditable) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.stopPropagation();
 
     const isToggleKey = e.shiftKey || multiSelectMode;
     let nextSelected: string[];
+    let toggleOnClick = false;
+
     if (mode === 'resize') {
       nextSelected = selectedIds.includes(id) ? selectedIds : [id];
     } else if (isToggleKey) {
-      nextSelected = selectedIds.includes(id)
-        ? selectedIds.filter((x) => x !== id)
-        : [...selectedIds, id];
-      setSelectedIds(nextSelected);
-      if (!nextSelected.includes(id)) return;
+      if (selectedIds.includes(id)) {
+        // Keep it selected for dragging! Only deselect on pointerup if the user didn't drag.
+        nextSelected = selectedIds;
+        toggleOnClick = true;
+      } else {
+        nextSelected = [...selectedIds, id];
+      }
     } else {
-      nextSelected = selectedIds.includes(id) && selectedIds.length > 1 ? selectedIds : [id];
-      setSelectedIds(nextSelected);
+      // Re-clicking an already selected element NEVER clears selection — ready to drag immediately!
+      nextSelected = selectedIds.includes(id) ? selectedIds : [id];
     }
+    setSelectedIds(nextSelected);
+    suppressClearClickRef.current = true;
 
     const sheet = sheetRefs.current[pageIdx];
     const origRects: Record<
@@ -494,6 +590,8 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
       mode,
       startX: e.clientX,
       startY: e.clientY,
+      moved: false,
+      toggleOnClick,
       origOverrides: { ...layoutOverrides },
       origRects,
       siblingRects,
@@ -736,17 +834,13 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
         onPointerDown={(e) => beginDrag(e, elementId, pageIdx, 'move')}
         onClick={(e) => {
           e.stopPropagation();
-          if (e.shiftKey || multiSelectMode) return;
-          if (!selectedIds.includes(elementId)) {
-            setSelectedIds([elementId]);
-          }
         }}
         style={{
           ...style,
           position: 'relative',
           zIndex: isSelected ? 40 : undefined,
         }}
-        className={`${extraClass} group cursor-move transition-shadow ${
+        className={`${extraClass} group cursor-move select-none transition-shadow ${
           isSelected
             ? 'outline outline-2 outline-[#1b365d] outline-offset-2 bg-[#1b365d]/[0.03]'
             : 'hover:outline hover:outline-1 hover:outline-dashed hover:outline-[#1b365d]/60 hover:outline-offset-1'
@@ -971,16 +1065,26 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
 
         <div className="flex-1 text-center min-w-0">
           <h1
-            className="font-bold uppercase tracking-wide text-neutral-950 leading-tight outline-none"
+            className={`font-bold uppercase tracking-wide text-neutral-950 leading-tight outline-none ${
+              editingTextKey === 'institution-name' ? 'ring-1 ring-[#1b365d] bg-[#eef2f6]/50 px-1 cursor-text select-text' : ''
+            }`}
             style={{ fontSize: '21px' }}
-            contentEditable={interactive && Boolean(onInlineTextEdit)}
+            contentEditable={editingTextKey === 'institution-name'}
             suppressContentEditableWarning
-            onBlur={(e) =>
-              onInlineTextEdit?.({
-                type: 'institution-name',
-                value: e.currentTarget.textContent || '',
-              })
-            }
+            onDoubleClick={(e) => {
+              if (!interactive || !onInlineTextEdit) return;
+              e.stopPropagation();
+              setEditingTextKey('institution-name');
+            }}
+            onBlur={(e) => {
+              if (editingTextKey === 'institution-name') {
+                setEditingTextKey(null);
+                onInlineTextEdit?.({
+                  type: 'institution-name',
+                  value: e.currentTarget.textContent || '',
+                });
+              }
+            }}
           >
             {template.institution.name || 'INSTITUTION NAME'}
           </h1>
@@ -991,16 +1095,26 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
           )}
           <div className="inline-block border-y border-neutral-900 px-5 py-1 my-2">
             <h2
-              className="font-bold uppercase tracking-wider text-neutral-950 outline-none"
+              className={`font-bold uppercase tracking-wider text-neutral-950 outline-none ${
+                editingTextKey === 'exam-title' ? 'ring-1 ring-[#1b365d] bg-[#eef2f6]/50 px-1 cursor-text select-text' : ''
+              }`}
               style={{ fontSize: '13.5px' }}
-              contentEditable={interactive && Boolean(onInlineTextEdit)}
+              contentEditable={editingTextKey === 'exam-title'}
               suppressContentEditableWarning
-              onBlur={(e) =>
-                onInlineTextEdit?.({
-                  type: 'exam-title',
-                  value: e.currentTarget.textContent || '',
-                })
-              }
+              onDoubleClick={(e) => {
+                if (!interactive || !onInlineTextEdit) return;
+                e.stopPropagation();
+                setEditingTextKey('exam-title');
+              }}
+              onBlur={(e) => {
+                if (editingTextKey === 'exam-title') {
+                  setEditingTextKey(null);
+                  onInlineTextEdit?.({
+                    type: 'exam-title',
+                    value: e.currentTarget.textContent || '',
+                  });
+                }
+              }}
             >
               {template.examTitle || 'EXAMINATION'}
             </h2>
@@ -1092,17 +1206,27 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
       return (
         <div className="text-center pt-2 pb-1 mb-2.5 border-b border-neutral-900">
           <h3
-            className="font-bold uppercase tracking-wider text-neutral-950 outline-none"
+            className={`font-bold uppercase tracking-wider text-neutral-950 outline-none ${
+              editingTextKey === `sec-${sec.id}` ? 'ring-1 ring-[#1b365d] bg-[#eef2f6]/50 px-1 cursor-text select-text' : ''
+            }`}
             style={{ fontSize: `${baseFontSizePx}px` }}
-            contentEditable={interactive && Boolean(onInlineTextEdit)}
+            contentEditable={editingTextKey === `sec-${sec.id}`}
             suppressContentEditableWarning
-            onBlur={(e) =>
-              onInlineTextEdit?.({
-                type: 'section-title',
-                sectionId: sec.id,
-                value: e.currentTarget.textContent || '',
-              })
-            }
+            onDoubleClick={(e) => {
+              if (!interactive || !onInlineTextEdit) return;
+              e.stopPropagation();
+              setEditingTextKey(`sec-${sec.id}`);
+            }}
+            onBlur={(e) => {
+              if (editingTextKey === `sec-${sec.id}`) {
+                setEditingTextKey(null);
+                onInlineTextEdit?.({
+                  type: 'section-title',
+                  sectionId: sec.id,
+                  value: e.currentTarget.textContent || '',
+                });
+              }
+            }}
           >
             {sec.title}
           </h3>
@@ -1141,11 +1265,19 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
             <div>
               <span className="font-bold mr-1.5 tabular-nums text-neutral-950">Q{q.number}.</span>
               <span
-                className="text-neutral-950 whitespace-pre-wrap outline-none"
-                contentEditable={interactive && Boolean(onInlineTextEdit)}
+                className={`text-neutral-950 whitespace-pre-wrap outline-none ${
+                  editingTextKey === `q-${q.id}` ? 'ring-1 ring-[#1b365d] bg-[#eef2f6]/50 px-1 cursor-text select-text inline-block' : ''
+                }`}
+                contentEditable={editingTextKey === `q-${q.id}`}
                 suppressContentEditableWarning
+                onDoubleClick={(e) => {
+                  if (!interactive || !onInlineTextEdit) return;
+                  e.stopPropagation();
+                  setEditingTextKey(`q-${q.id}`);
+                }}
                 onBlur={(e) => {
-                  if (interactive) {
+                  if (editingTextKey === `q-${q.id}`) {
+                    setEditingTextKey(null);
                     onInlineTextEdit?.({
                       type: 'question-text',
                       sectionId: block.sectionId,
@@ -1155,7 +1287,7 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
                   }
                 }}
               >
-                {interactive ? q.text : <MathRenderer text={q.text} />}
+                {editingTextKey === `q-${q.id}` ? q.text : <MathRenderer text={q.text} />}
               </span>
             </div>
 
@@ -1264,8 +1396,14 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
     <div
       id={exportContainerId}
       className="flex flex-col gap-6 w-fit min-w-full mx-auto print-reset"
-      onClick={() => {
-        if (interactive) setSelectedIds([]);
+      onClick={(e) => {
+        if (!interactive) return;
+        if (suppressClearClickRef.current) return;
+        // Only clear selection when user genuinely clicked empty background
+        if (e.target === e.currentTarget || (e.target as HTMLElement).classList?.contains('a4-sheet')) {
+          setSelectedIds([]);
+          setEditingTextKey(null);
+        }
       }}
     >
       {/* Hidden offscreen measurer matching exact printable content width */}

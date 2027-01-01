@@ -16,6 +16,7 @@ import { Step2PasteParser } from '@/components/Step2PasteParser';
 import { Step3Editor } from '@/components/Step3Editor';
 import { Step4Export } from '@/components/Step4Export';
 import { Step5OmrStudio } from '@/components/Step5OmrStudio';
+import { KeyboardShortcutsModal } from '@/components/KeyboardShortcutsModal';
 
 const STORAGE_KEY = 'paperpress_current_paper_v2';
 const MAX_HISTORY = 30;
@@ -24,6 +25,7 @@ export default function Home() {
   const [currentStep, setCurrentStep] = useState<number>(0);
   const [paperMode, setPaperMode] = useState<PaperMode>('standard');
   const [hasSavedDraft, setHasSavedDraft] = useState<boolean>(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
 
   const [template, setTemplate] = useState<ExamTemplate>(DEFAULT_TEMPLATE);
   const [rawText, setRawText] = useState<string>(SAMPLE_SCIENCE_RAW_TEXT);
@@ -109,6 +111,51 @@ export default function Home() {
       // Ignore quota exceeded
     }
   }, [paper, paperMode]);
+
+  // Global keyboard shortcuts: Alt+0..5 step navigation, ? shortcuts modal, Ctrl+Z/Y on Steps 1-2
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const typing =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT' ||
+        target?.isContentEditable;
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (['0', '1', '2', '3', '4', '5'].includes(e.key)) {
+          e.preventDefault();
+          const stepNum = parseInt(e.key, 10);
+          setCurrentStep(stepNum);
+          return;
+        }
+      }
+
+      if (e.key === '?' && !typing) {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+        return;
+      }
+
+      if (e.key === 'Escape' && shortcutsOpen) {
+        setShortcutsOpen(false);
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && !typing && currentStep !== 3) {
+        if (e.key.toLowerCase() === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          handleUndo();
+        } else if ((e.key.toLowerCase() === 'z' && e.shiftKey) || e.key.toLowerCase() === 'y') {
+          e.preventDefault();
+          handleRedo();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [currentStep, shortcutsOpen, handleUndo, handleRedo]);
 
   const handleSelectMode = (mode: PaperMode) => {
     setPaperMode(mode);
@@ -281,6 +328,7 @@ export default function Home() {
         onSwitchMode={() => setCurrentStep(0)}
         onReset={handleReset}
         onLoadPreset={handleLoadPreset}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
       />
 
       <main
@@ -350,6 +398,11 @@ export default function Home() {
           />
         )}
       </main>
+
+      <KeyboardShortcutsModal
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+      />
     </div>
   );
 }
