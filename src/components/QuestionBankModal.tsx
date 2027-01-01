@@ -15,6 +15,8 @@ interface QuestionBankModalProps {
   onClose: () => void;
   onInsertQuestion: (q: QuestionItem) => void;
   onBuildPaperFromSelection?: (qs: QuestionItem[]) => void;
+  onSaveAllCurrent?: () => void;
+  currentQuestionCount?: number;
 }
 
 export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
@@ -22,6 +24,8 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
   onClose,
   onInsertQuestion,
   onBuildPaperFromSelection,
+  onSaveAllCurrent,
+  currentQuestionCount = 0,
 }) => {
   const [items, setItems] = useState<SavedQuestionBankItem[]>([]);
   const [query, setQuery] = useState('');
@@ -106,7 +110,19 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
               Question Bank ({items.length})
             </h2>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {onSaveAllCurrent && currentQuestionCount > 0 && (
+              <button
+                onClick={() => {
+                  onSaveAllCurrent();
+                  setItems(loadQuestionBank());
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#1b365d] hover:bg-[#142847] text-white text-[11px] font-medium"
+                title="Save all questions from the current paper to this bank"
+              >
+                <Plus className="w-3 h-3" /> Save All ({currentQuestionCount})
+              </button>
+            )}
             <input
               ref={importRef}
               type="file"

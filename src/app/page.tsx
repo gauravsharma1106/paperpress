@@ -55,6 +55,7 @@ export default function Home() {
       setHistoryFuture([]);
       return next;
     });
+    setTemplate(next.template);
   }, []);
 
   const handleUndo = useCallback(() => {
@@ -111,7 +112,32 @@ export default function Home() {
 
   const handleSelectMode = (mode: PaperMode) => {
     setPaperMode(mode);
-    setPaper((prev) => ({ ...prev, mode, updatedAt: new Date().toISOString() }));
+    const nextStyling =
+      mode === 'worksheet'
+        ? {
+            ...template.styling,
+            answerSpaceEnabled: true,
+            answerSpaceLines: template.styling.answerSpaceLines ?? 3,
+            answerSpaceStyle: template.styling.answerSpaceStyle || 'lines',
+          }
+        : mode === 'standard'
+        ? {
+            ...template.styling,
+            answerSpaceEnabled: false,
+          }
+        : template.styling;
+
+    const nextTemplate: ExamTemplate = {
+      ...template,
+      styling: nextStyling,
+    };
+    setTemplate(nextTemplate);
+    setPaper((prev) => ({
+      ...prev,
+      mode,
+      template: nextTemplate,
+      updatedAt: new Date().toISOString(),
+    }));
     setCurrentStep(1);
   };
 

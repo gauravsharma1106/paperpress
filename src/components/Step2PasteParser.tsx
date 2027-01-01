@@ -2,14 +2,18 @@
 
 import React, { useState, useMemo, useRef } from 'react';
 import { ExamSection } from '@/types/exam';
-import { parsePastedExamText } from '@/lib/parser';
+import {
+  parsePastedExamText,
+  detectDuplicatesInRawText,
+  removeDuplicateQuestionsFromRawText,
+} from '@/lib/parser';
 import { extractTextFromDocument } from '@/lib/file-import';
 import {
   SAMPLE_SCIENCE_RAW_TEXT,
   SAMPLE_MATH_RAW_TEXT,
   SAMPLE_HINDI_BILINGUAL_RAW_TEXT,
 } from '@/lib/sample-data';
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Upload, AlertTriangle } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Upload, AlertTriangle, Trash2 } from 'lucide-react';
 
 interface Step2PasteParserProps {
   onParsed: (sections: ExamSection[], rawText: string) => void;
@@ -28,8 +32,15 @@ export const Step2PasteParser: React.FC<Step2PasteParserProps> = ({
   const [importError, setImportError] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
 
   const parsedPreview = useMemo(() => parsePastedExamText(rawText), [rawText]);
+
+  const { duplicates, duplicateLineSet } = useMemo(
+    () => detectDuplicatesInRawText(rawText),
+    [rawText]
+  );
 
   const totalQuestions = useMemo(
     () => parsedPreview.reduce((sum, s) => sum + s.questions.length, 0),
@@ -59,13 +70,26 @@ export const Step2PasteParser: React.FC<Step2PasteParserProps> = ({
     onParsed(sections, rawText);
   };
 
+  const handleRemoveDuplicates = () => {
+    setRawText(removeDuplicateQuestionsFromRawText(rawText));
+  };
+
+  const syncBackdropScroll = () => {
+    if (textareaRef.current && backdropRef.current) {
+      backdropRef.current.scrollTop = textareaRef.current.scrollTop;
+      backdropRef.current.scrollLeft = textareaRef.current.scrollLeft;
+    }
+  };
+
   const handleFileImport = async (file: File) => {
     setImportError(null);
     setIsImporting(true);
     try {
       const extracted = await extractTextFromDocument(file);
       if (!extracted.trim()) {
-        setImportError('No selectable text was found in this file. If it is a scanned PDF photo, copy the text manually.');
+        setImportError(
+          'No selectable text was found in this file. If it is a scanned PDF photo, copy the text manually.'
+        );
         return;
       }
       setRawText(extracted);
@@ -76,6 +100,8 @@ export const Step2PasteParser: React.FC<Step2PasteParserProps> = ({
     }
   };
 
+  const rawLines = useMemo(() => rawText.split(/\r?\n/), [rawText]);
+
   return (
     <div className="max-w-5xl mx-auto space-y-5 pb-20 md:pb-10">
       {/* Header */}
@@ -85,7 +111,7 @@ export const Step2PasteParser: React.FC<Step2PasteParserProps> = ({
             Paste or Import Questions
           </h1>
           <p className="text-sm text-[#57534e] mt-0.5">
-            Paste plain text or upload a <strong>.docx</strong>, <strong>.pdf</strong>, or <strong>.txt</strong> file. Sections, marks, MCQs, and answer keys are detected automatically.
+            Paste plain text or upload a <strong>.docx</strong>, <strong>.pdf</strong>, or <strong>.txt</strong> file. Duplicates are highlighted automatically.
           </p>
         </div>
         <div className="hidden sm:flex items-center gap-2">
@@ -120,9 +146,7 @@ export const Step2PasteParser: React.FC<Step2PasteParserProps> = ({
           if (f) handleFileImport(f);
         }}
         className={`rounded-lg border border-dashed px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
-          isDragOver
-            ? 'border-[#1b365d] bg-[#eef2f6]'
-            : 'border-[#c7c0b2] bg-[#fffefc]'
+          isDragOver ? 'border-[#1b365d] bg-[#eef2f6]' : 'border-[#c7c0b2] bg-[#fffefc]'
         }`}
       >
         <div className="text-xs text-[#57534e]">
@@ -159,9 +183,38 @@ export const Step2PasteParser: React.FC<Step2PasteParserProps> = ({
         </div>
       )}
 
+      {/* Duplicate Question Warning Banner */}
+      {duplicates.length > 0 && (
+        <div className="px-4 py-3 rounded-lg bg-[#fef2f2] border border-[#f5c2c2] text-xs text-[#8a1c1c] space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-1.5 font-semibold">
+              <AlertTriangle className="w-4 h-4 text-[#b42318]" />
+              <span>
+                {duplicates.length} duplicate question{duplicates.length > 1 ? 's' : ''} detected (highlighted below)
+              </span>
+            </div>
+            <button
+              onClick={handleRemoveDuplicates}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#b42318] hover:bg-[#911c12] text-white text-[11px] font-medium"
+            >
+              <Trash2 className="w-3 h-3" />
+              Remove duplicate{duplicates.length > 1 ? 's' : ''}
+            </button>
+          </div>
+          <ul className="list-disc list-inside space-y-0.5 text-[11px] text-[#7a1d1d]">
+            {duplicates.map((d, idx) => (
+              <li key={`${d.startLine}-${idx}`}>
+                <strong>{d.label}</strong> duplicates <strong>{d.originalLabel}</strong>: &ldquo;{d.snippet}
+                {d.snippet.length >= 72 ? '…' : ''}&rdquo;
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {/* Stats + Presets row */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-[#fffefc] border border-[#e0dbd1] rounded-lg px-4 py-3">
-        <div className="grid grid-cols-4 gap-3 sm:gap-6 text-xs tabular-nums">
+        <div className="grid grid-cols-5 gap-2 sm:gap-5 text-xs tabular-nums">
           <div>
             <span className="text-[#78716c] block">Sections</span>
             <span className="font-semibold text-[#1c1917] text-sm">{parsedPreview.length}</span>
@@ -177,6 +230,16 @@ export const Step2PasteParser: React.FC<Step2PasteParserProps> = ({
           <div>
             <span className="text-[#78716c] block">Marks</span>
             <span className="font-semibold text-[#1c1917] text-sm">{totalMarks}</span>
+          </div>
+          <div>
+            <span className="text-[#78716c] block">Dupes</span>
+            <span
+              className={`font-semibold text-sm ${
+                duplicates.length > 0 ? 'text-[#b42318]' : 'text-[#2d6a4f]'
+              }`}
+            >
+              {duplicates.length}
+            </span>
           </div>
         </div>
 
@@ -209,7 +272,7 @@ export const Step2PasteParser: React.FC<Step2PasteParserProps> = ({
         </div>
       </div>
 
-      {/* Textarea */}
+      {/* Textarea with live duplicate-line highlight overlay */}
       <section className="bg-[#fffefc] rounded-lg border border-[#e0dbd1] p-4 sm:p-5 space-y-3">
         <div className="flex items-center justify-between">
           <span className="text-xs font-semibold uppercase tracking-wider text-[#78716c]">
@@ -235,13 +298,41 @@ export const Step2PasteParser: React.FC<Step2PasteParserProps> = ({
           </div>
         )}
 
-        <textarea
-          value={rawText}
-          onChange={(e) => setRawText(e.target.value)}
-          placeholder="Paste questions here..."
-          rows={16}
-          className="w-full font-mono text-[12.5px] sm:text-[13px] p-3.5 rounded-md border border-[#d6d0c4] bg-[#faf8f4] focus:bg-white text-[#1c1917] leading-relaxed focus:outline-none focus:ring-1 focus:ring-[#1b365d] focus:border-[#1b365d] resize-y"
-        />
+        <div className="relative rounded-md border border-[#d6d0c4] bg-[#faf8f4] focus-within:ring-1 focus-within:ring-[#1b365d] focus-within:border-[#1b365d] focus-within:bg-white overflow-hidden">
+          {/* Synchronized highlight backdrop showing duplicate question blocks */}
+          <div
+            ref={backdropRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 font-mono text-[12.5px] sm:text-[13px] p-3.5 leading-relaxed whitespace-pre-wrap break-words overflow-hidden text-transparent"
+          >
+            {rawLines.map((line, idx) => {
+              const isDup = duplicateLineSet.has(idx);
+              return (
+                <div
+                  key={idx}
+                  className={
+                    isDup
+                      ? 'bg-[#fee2e2] rounded-[2px] -mx-1 px-1 shadow-[inset_3px_0_0_#b42318]'
+                      : ''
+                  }
+                >
+                  {line || ' '}
+                </div>
+              );
+            })}
+          </div>
+
+          <textarea
+            ref={textareaRef}
+            value={rawText}
+            onChange={(e) => setRawText(e.target.value)}
+            onScroll={syncBackdropScroll}
+            placeholder="Paste questions here..."
+            rows={16}
+            spellCheck={false}
+            className="relative z-10 w-full font-mono text-[12.5px] sm:text-[13px] p-3.5 bg-transparent text-[#1c1917] leading-relaxed focus:outline-none resize-y caret-[#1c1917]"
+          />
+        </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 pt-2 border-t border-[#ece7dd]">
           <button

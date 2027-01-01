@@ -187,8 +187,8 @@ export async function exportToDocx(paper: ExamPaper, includeAnswerKey: boolean =
     })
   );
 
-  // 3. General Instructions
-  if (template.instructions && template.instructions.length > 0) {
+  // 3. General Instructions (only when explicitly ticked)
+  if (Boolean(template.metadata.showInstructions) && template.instructions && template.instructions.length > 0) {
     docChildren.push(
       new Paragraph({
         children: [
@@ -221,36 +221,38 @@ export async function exportToDocx(paper: ExamPaper, includeAnswerKey: boolean =
 
   // 4. Exam Sections & Questions
   sections.forEach((sec) => {
-    // Section Header
-    docChildren.push(
-      new Paragraph({
-        heading: HeadingLevel.HEADING_2,
-        alignment: AlignmentType.CENTER,
-        children: [
-          new TextRun({
-            text: sec.title.toUpperCase(),
-            bold: true,
-            size: 24, // 12pt
-          }),
-        ],
-        spacing: { before: 200, after: 60 },
-      })
-    );
-
-    if (sec.description) {
+    // Section Header (respect hideTitle / blank title)
+    if (!sec.hideTitle && sec.title.trim()) {
       docChildren.push(
         new Paragraph({
+          heading: HeadingLevel.HEADING_2,
           alignment: AlignmentType.CENTER,
           children: [
             new TextRun({
-              text: sec.description,
-              italics: true,
-              size: 20,
+              text: sec.title.toUpperCase(),
+              bold: true,
+              size: 24, // 12pt
             }),
           ],
-          spacing: { after: 140 },
+          spacing: { before: 200, after: 60 },
         })
       );
+
+      if (sec.description) {
+        docChildren.push(
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            children: [
+              new TextRun({
+                text: sec.description,
+                italics: true,
+                size: 20,
+              }),
+            ],
+            spacing: { after: 140 },
+          })
+        );
+      }
     }
 
     // Questions in Section
@@ -418,6 +420,24 @@ export async function exportToDocx(paper: ExamPaper, includeAnswerKey: boolean =
             spacing: { after: 100 },
           })
         );
+      }
+
+      // Optional answer-on-paper ruled lines
+      const lines =
+        q.answerLines !== undefined
+          ? q.answerLines
+          : template.styling.answerSpaceEnabled
+          ? template.styling.answerSpaceLines ?? 3
+          : 0;
+      if (lines > 0) {
+        for (let l = 0; l < lines; l++) {
+          docChildren.push(
+            new Paragraph({
+              border: { bottom: { style: BorderStyle.SINGLE, size: 4, color: '999999' } },
+              spacing: { before: 200, after: 40 },
+            })
+          );
+        }
       }
 
       // Spacing after each question

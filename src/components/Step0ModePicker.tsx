@@ -15,57 +15,69 @@ interface Step0ModePickerProps {
 
 /** Miniature architectural SVG of a classic typeset exam paper */
 const StandardSheetGlyph = () => (
-  <svg viewBox="0 0 120 156" className="w-[96px] sm:w-[108px] h-auto drop-shadow-sm" aria-hidden="true">
+  <svg viewBox="0 0 120 156" className="w-[82px] sm:w-[92px] h-auto drop-shadow-sm" aria-hidden="true">
     <rect x="2" y="2" width="116" height="152" rx="3" fill="#fffefc" stroke="#d5cec0" strokeWidth="1.5" />
-    {/* Header */}
     <rect x="24" y="14" width="72" height="5" rx="1" fill="#1b365d" />
     <rect x="34" y="23" width="52" height="3" rx="1" fill="#a8a29e" />
     <line x1="14" y1="33" x2="106" y2="33" stroke="#1c1917" strokeWidth="1.2" />
-    {/* Meta lines */}
     <rect x="14" y="38" width="34" height="2.5" rx="1" fill="#78716c" />
     <rect x="74" y="38" width="32" height="2.5" rx="1" fill="#78716c" />
-    <rect x="14" y="44" width="26" height="2.5" rx="1" fill="#a8a29e" />
-    <rect x="82" y="44" width="24" height="2.5" rx="1" fill="#a8a29e" />
-    <line x1="14" y1="53" x2="106" y2="53" stroke="#d6d3d1" strokeWidth="0.9" strokeDasharray="2 2" />
-    {/* Section A */}
-    <rect x="38" y="61" width="44" height="3" rx="1" fill="#1c1917" />
-    <rect x="14" y="70" width="74" height="2.5" rx="1" fill="#44403c" />
-    <rect x="96" y="70" width="10" height="2.5" rx="1" fill="#1b365d" />
-    <rect x="20" y="76" width="60" height="2" rx="1" fill="#a8a29e" />
-    <rect x="20" y="81" width="32" height="2" rx="1" fill="#a8a29e" />
-    <rect x="58" y="81" width="30" height="2" rx="1" fill="#a8a29e" />
-    {/* Section B */}
-    <rect x="14" y="92" width="78" height="2.5" rx="1" fill="#44403c" />
-    <rect x="96" y="92" width="10" height="2.5" rx="1" fill="#1b365d" />
-    <rect x="20" y="98" width="68" height="2" rx="1" fill="#a8a29e" />
-    {/* Section C */}
-    <line x1="14" y1="108" x2="106" y2="108" stroke="#1c1917" strokeWidth="0.8" />
-    <rect x="40" y="114" width="40" height="3" rx="1" fill="#1c1917" />
-    <rect x="14" y="123" width="72" height="2.5" rx="1" fill="#44403c" />
-    <rect x="96" y="123" width="10" height="2.5" rx="1" fill="#1b365d" />
-    <rect x="20" y="129" width="64" height="2" rx="1" fill="#a8a29e" />
+    <line x1="14" y1="48" x2="106" y2="48" stroke="#d6d3d1" strokeWidth="0.9" strokeDasharray="2 2" />
+    <rect x="38" y="56" width="44" height="3" rx="1" fill="#1c1917" />
+    <rect x="14" y="65" width="74" height="2.5" rx="1" fill="#44403c" />
+    <rect x="96" y="65" width="10" height="2.5" rx="1" fill="#1b365d" />
+    <rect x="20" y="72" width="60" height="2" rx="1" fill="#a8a29e" />
+    <rect x="14" y="84" width="78" height="2.5" rx="1" fill="#44403c" />
+    <rect x="96" y="84" width="10" height="2.5" rx="1" fill="#1b365d" />
+    <rect x="20" y="91" width="68" height="2" rx="1" fill="#a8a29e" />
+    <line x1="14" y1="104" x2="106" y2="104" stroke="#1c1917" strokeWidth="0.8" />
+    <rect x="40" y="111" width="40" height="3" rx="1" fill="#1c1917" />
+    <rect x="14" y="121" width="72" height="2.5" rx="1" fill="#44403c" />
+    <rect x="96" y="121" width="10" height="2.5" rx="1" fill="#1b365d" />
+    <rect x="20" y="128" width="64" height="2" rx="1" fill="#a8a29e" />
     <rect x="20" y="135" width="52" height="2" rx="1" fill="#a8a29e" />
-    {/* Footer */}
     <rect x="46" y="144" width="28" height="2" rx="1" fill="#d6d3d1" />
+  </svg>
+);
+
+/** Miniature SVG of a write-on question paper with ruled answer lines beneath each question */
+const WorksheetSheetGlyph = () => (
+  <svg viewBox="0 0 120 156" className="w-[82px] sm:w-[92px] h-auto drop-shadow-sm" aria-hidden="true">
+    <rect x="2" y="2" width="116" height="152" rx="3" fill="#fffefc" stroke="#d5cec0" strokeWidth="1.5" />
+    <rect x="24" y="14" width="72" height="5" rx="1" fill="#2d6a4f" />
+    <rect x="34" y="23" width="52" height="3" rx="1" fill="#a8a29e" />
+    <line x1="14" y1="33" x2="106" y2="33" stroke="#1c1917" strokeWidth="1.2" />
+    {/* Q1 + answer lines */}
+    <rect x="14" y="42" width="76" height="2.8" rx="1" fill="#1c1917" />
+    <rect x="96" y="42" width="10" height="2.8" rx="1" fill="#2d6a4f" />
+    <line x1="18" y1="53" x2="106" y2="53" stroke="#9ec5b0" strokeWidth="0.9" />
+    <line x1="18" y1="62" x2="106" y2="62" stroke="#9ec5b0" strokeWidth="0.9" />
+    <line x1="18" y1="71" x2="106" y2="71" stroke="#9ec5b0" strokeWidth="0.9" />
+    {/* Q2 + answer lines */}
+    <rect x="14" y="83" width="72" height="2.8" rx="1" fill="#1c1917" />
+    <rect x="96" y="83" width="10" height="2.8" rx="1" fill="#2d6a4f" />
+    <line x1="18" y1="94" x2="106" y2="94" stroke="#9ec5b0" strokeWidth="0.9" />
+    <line x1="18" y1="103" x2="106" y2="103" stroke="#9ec5b0" strokeWidth="0.9" />
+    <line x1="18" y1="112" x2="106" y2="112" stroke="#9ec5b0" strokeWidth="0.9" />
+    {/* Q3 + answer lines */}
+    <rect x="14" y="123" width="68" height="2.8" rx="1" fill="#1c1917" />
+    <rect x="96" y="123" width="10" height="2.8" rx="1" fill="#2d6a4f" />
+    <line x1="18" y1="134" x2="106" y2="134" stroke="#9ec5b0" strokeWidth="0.9" />
+    <line x1="18" y1="143" x2="106" y2="143" stroke="#9ec5b0" strokeWidth="0.9" />
   </svg>
 );
 
 /** Miniature architectural SVG of a fiducial OMR bubble sheet */
 const OmrSheetGlyph = () => (
-  <svg viewBox="0 0 120 156" className="w-[96px] sm:w-[108px] h-auto drop-shadow-sm" aria-hidden="true">
+  <svg viewBox="0 0 120 156" className="w-[82px] sm:w-[92px] h-auto drop-shadow-sm" aria-hidden="true">
     <rect x="2" y="2" width="116" height="152" rx="3" fill="#fffefc" stroke="#d5cec0" strokeWidth="1.5" />
-    {/* 4 black corner fiducial markers */}
     <rect x="9" y="9" width="7" height="7" fill="#1c1917" />
     <rect x="104" y="9" width="7" height="7" fill="#1c1917" />
     <rect x="9" y="140" width="7" height="7" fill="#1c1917" />
     <rect x="104" y="140" width="7" height="7" fill="#1c1917" />
-    {/* Title */}
     <rect x="28" y="20" width="64" height="4.5" rx="1" fill="#b44c2a" />
     <rect x="38" y="28" width="44" height="2.5" rx="1" fill="#a8a29e" />
-    {/* Student box */}
     <rect x="14" y="36" width="92" height="14" fill="none" stroke="#a8a29e" strokeWidth="0.9" />
-    <line x1="68" y1="36" x2="68" y2="50" stroke="#d6d3d1" strokeWidth="0.8" />
-    {/* 2 columns of bubble rows */}
     {[0, 1].map((col) => {
       const cx0 = col === 0 ? 14 : 64;
       return (
@@ -106,8 +118,11 @@ export const Step0ModePicker: React.FC<Step0ModePickerProps> = ({
   onResumeDraft,
   onLoadPreset,
 }) => {
+  const modeLabel =
+    savedMode === 'omr' ? 'OMR' : savedMode === 'worksheet' ? 'Write-On' : 'Standard';
+
   return (
-    <div className="max-w-5xl mx-auto py-4 sm:py-10 space-y-8">
+    <div className="max-w-6xl mx-auto py-4 sm:py-10 space-y-8">
       {/* Editorial Intro */}
       <div className="text-center max-w-2xl mx-auto space-y-3">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#e8e2d7] text-[#44403c] text-[11px] font-semibold uppercase tracking-[0.12em]">
@@ -117,75 +132,103 @@ export const Step0ModePicker: React.FC<Step0ModePickerProps> = ({
           What kind of test paper are you preparing today?
         </h1>
         <p className="text-sm sm:text-[15px] text-[#57534e] leading-relaxed">
-          Choose a format to tailor your workspace, print layout, and grading tools. You can switch modes anytime from the header.
+          Choose a format to tailor your layout, spacing, print setup, and grading tools. You can switch anytime from the header.
         </p>
       </div>
 
-      {/* Mode Selection Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        {/* Standard Exam Paper */}
+      {/* 3 Mode Selection Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+        {/* 1. Standard Exam Paper */}
         <button
           onClick={() => onSelectMode('standard')}
-          className="group text-left bg-[#fffefc] rounded-xl border border-[#dcd6ca] hover:border-[#1b365d] p-6 sm:p-7 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-12px_rgba(27,54,93,0.22)] flex flex-col justify-between gap-6"
+          className="group text-left bg-[#fffefc] rounded-xl border border-[#dcd6ca] hover:border-[#1b365d] p-5 sm:p-6 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-12px_rgba(27,54,93,0.22)] flex flex-col justify-between gap-5"
         >
-          <div className="flex items-start justify-between gap-5">
-            <div className="space-y-2.5 flex-1">
-              <span className="inline-block text-[10px] font-bold uppercase tracking-[0.14em] text-[#1b365d] bg-[#eef2f6] px-2.5 py-1 rounded">
-                Written Format
-              </span>
-              <h2 className="font-display text-2xl font-bold text-[#1c1917]">
-                Normal Exam Paper
-              </h2>
-              <p className="text-xs sm:text-[13px] text-[#57534e] leading-relaxed">
-                For school exams, class tests, and board-style papers mixing subjective questions, internal choices (OR), math formulas, diagrams, and MCQs.
-              </p>
+          <div className="space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-2">
+                <span className="inline-block text-[10px] font-bold uppercase tracking-[0.14em] text-[#1b365d] bg-[#eef2f6] px-2.5 py-0.5 rounded">
+                  Written Format
+                </span>
+                <h2 className="font-display text-xl font-bold text-[#1c1917] leading-tight">
+                  Normal Exam Paper
+                </h2>
+              </div>
+              <div className="flex-shrink-0 transition-transform duration-200 group-hover:rotate-[-1.5deg] group-hover:scale-[1.03]">
+                <StandardSheetGlyph />
+              </div>
             </div>
-            <div className="flex-shrink-0 transition-transform duration-200 group-hover:rotate-[-1.5deg] group-hover:scale-[1.03]">
-              <StandardSheetGlyph />
-            </div>
+            <p className="text-xs text-[#57534e] leading-relaxed">
+              Classic school exams and board-style question papers mixing subjective questions, internal choices (OR), tables, formulas, and MCQs.
+            </p>
           </div>
 
-          <div className="pt-4 border-t border-[#ece7dd] flex items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-medium text-[#57534e]">
-              <span>· Multi-page A4</span>
-              <span>· PDF &amp; Word (.docx)</span>
-              <span>· LaTeX Math</span>
-            </div>
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1b365d] group-hover:translate-x-0.5 transition-transform whitespace-nowrap">
+          <div className="pt-3.5 border-t border-[#ece7dd] flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-[#57534e]">PDF · DOCX · Set A–D</span>
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#1b365d] group-hover:translate-x-0.5 transition-transform whitespace-nowrap">
               Start <ArrowRight className="w-3.5 h-3.5" />
             </span>
           </div>
         </button>
 
-        {/* OMR-Based Test */}
+        {/* 2. Write-On Answer Space Paper */}
         <button
-          onClick={() => onSelectMode('omr')}
-          className="group text-left bg-[#fffefc] rounded-xl border border-[#dcd6ca] hover:border-[#b44c2a] p-6 sm:p-7 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-12px_rgba(180,76,42,0.22)] flex flex-col justify-between gap-6"
+          onClick={() => onSelectMode('worksheet')}
+          className="group text-left bg-[#fffefc] rounded-xl border border-[#dcd6ca] hover:border-[#2d6a4f] p-5 sm:p-6 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-12px_rgba(45,106,79,0.22)] flex flex-col justify-between gap-5"
         >
-          <div className="flex items-start justify-between gap-5">
-            <div className="space-y-2.5 flex-1">
-              <span className="inline-block text-[10px] font-bold uppercase tracking-[0.14em] text-[#b44c2a] bg-[#f8ede8] px-2.5 py-1 rounded">
-                Auto-Graded
-              </span>
-              <h2 className="font-display text-2xl font-bold text-[#1c1917]">
-                OMR-Based Test
-              </h2>
-              <p className="text-xs sm:text-[13px] text-[#57534e] leading-relaxed">
-                For objective MCQ exams with a printable A4 bubble answer sheet. Scan via camera, local scanner bridge, or upload photos to grade instantly.
-              </p>
+          <div className="space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-2">
+                <span className="inline-block text-[10px] font-bold uppercase tracking-[0.14em] text-[#2d6a4f] bg-[#edf5f0] px-2.5 py-0.5 rounded">
+                  Write-On Sheet
+                </span>
+                <h2 className="font-display text-xl font-bold text-[#1c1917] leading-tight">
+                  Paper with Answer Space
+                </h2>
+              </div>
+              <div className="flex-shrink-0 transition-transform duration-200 group-hover:rotate-[1deg] group-hover:scale-[1.03]">
+                <WorksheetSheetGlyph />
+              </div>
             </div>
-            <div className="flex-shrink-0 transition-transform duration-200 group-hover:rotate-[1.5deg] group-hover:scale-[1.03]">
-              <OmrSheetGlyph />
-            </div>
+            <p className="text-xs text-[#57534e] leading-relaxed">
+              Students write answers directly beneath each question. Choose ruled lines, blank box, or dot-grid with fully adjustable line counts.
+            </p>
           </div>
 
-          <div className="pt-4 border-t border-[#ece7dd] flex items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-medium text-[#57534e]">
-              <span>· 10–100 bubbles</span>
-              <span>· Negative marking</span>
-              <span>· CSV results</span>
+          <div className="pt-3.5 border-t border-[#ece7dd] flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-[#57534e]">Lines · Box · Per-Q size</span>
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#2d6a4f] group-hover:translate-x-0.5 transition-transform whitespace-nowrap">
+              Start <ArrowRight className="w-3.5 h-3.5" />
+            </span>
+          </div>
+        </button>
+
+        {/* 3. OMR-Based Test */}
+        <button
+          onClick={() => onSelectMode('omr')}
+          className="group text-left bg-[#fffefc] rounded-xl border border-[#dcd6ca] hover:border-[#b44c2a] p-5 sm:p-6 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-12px_rgba(180,76,42,0.22)] flex flex-col justify-between gap-5"
+        >
+          <div className="space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-2">
+                <span className="inline-block text-[10px] font-bold uppercase tracking-[0.14em] text-[#b44c2a] bg-[#f8ede8] px-2.5 py-0.5 rounded">
+                  Auto-Graded
+                </span>
+                <h2 className="font-display text-xl font-bold text-[#1c1917] leading-tight">
+                  OMR-Based Test
+                </h2>
+              </div>
+              <div className="flex-shrink-0 transition-transform duration-200 group-hover:rotate-[1.5deg] group-hover:scale-[1.03]">
+                <OmrSheetGlyph />
+              </div>
             </div>
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#b44c2a] group-hover:translate-x-0.5 transition-transform whitespace-nowrap">
+            <p className="text-xs text-[#57534e] leading-relaxed">
+              Objective MCQ exams with a printable A4 bubble answer sheet, Roll No &amp; Set Code grids, PDF batch scanning, and instant analytics.
+            </p>
+          </div>
+
+          <div className="pt-3.5 border-t border-[#ece7dd] flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-[#57534e]">10–100 Q · Report Cards</span>
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#b44c2a] group-hover:translate-x-0.5 transition-transform whitespace-nowrap">
               Start <ArrowRight className="w-3.5 h-3.5" />
             </span>
           </div>
@@ -206,7 +249,7 @@ export const Step0ModePicker: React.FC<Step0ModePickerProps> = ({
               </span>
             </span>
             <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-[#f2efe9] text-[#57534e] flex-shrink-0">
-              {savedMode === 'omr' ? 'OMR' : 'Standard'}
+              {modeLabel}
             </span>
           </button>
         ) : (

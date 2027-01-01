@@ -1,4 +1,4 @@
-export type PaperMode = 'standard' | 'omr';
+export type PaperMode = 'standard' | 'omr' | 'worksheet';
 export type PageSize = 'A4' | 'Letter' | 'Legal';
 export type MarginSize = 'compact' | 'normal' | 'wide';
 export type ColumnLayout = 'single' | 'two-column';
@@ -8,6 +8,16 @@ export type LogoPosition = 'left' | 'center' | 'both';
 export type McqLayout = 'inline' | 'two-column' | 'vertical';
 export type DifficultyLevel = 'easy' | 'medium' | 'hard';
 export type PaperSetCode = 'A' | 'B' | 'C' | 'D';
+export type AnswerSpaceStyle = 'lines' | 'blank' | 'grid';
+
+/** Direct visual positioning/sizing overrides edited right on the live preview */
+export interface ElementOverride {
+  dx?: number;
+  dy?: number;
+  widthPct?: number;
+  fontSizeScale?: number;
+  textAlign?: 'left' | 'center' | 'right';
+}
 
 export interface QuestionOption {
   key: string; // 'A', 'B', 'C', 'D' etc.
@@ -35,6 +45,8 @@ export interface QuestionItem {
   passage?: string;
   /** Optional structured table (e.g. Match the Following / Data table) */
   table?: QuestionTable;
+  /** Optional per-question override for answer lines (undefined = use paper default) */
+  answerLines?: number;
   /** Optional metadata for Question Bank tagging */
   chapter?: string;
   difficulty?: DifficultyLevel;
@@ -44,6 +56,8 @@ export interface ExamSection {
   id: string;
   title: string;
   description?: string;
+  /** When true, hides the section title & divider on the printed/previewed paper while keeping it in the editor */
+  hideTitle?: boolean;
   questions: QuestionItem[];
 }
 
@@ -64,6 +78,8 @@ export interface ExamTemplate {
     duration: string;
     maxMarks: number;
     showStudentDetailsBox: boolean;
+    /** Whether general instructions are shown on the exam paper (default: false / unchecked) */
+    showInstructions?: boolean;
   };
   instructions: string[];
   styling: {
@@ -78,6 +94,12 @@ export interface ExamTemplate {
     lowInkMode?: boolean;
     /** Render 2 compact copies per sheet for short quizzes */
     halfSheetMode?: boolean;
+    /** One-click answer space below each question so students can write on the paper */
+    answerSpaceEnabled?: boolean;
+    /** Number of ruled lines / line units below each question */
+    answerSpaceLines?: number;
+    /** Visual style of answer space */
+    answerSpaceStyle?: AnswerSpaceStyle;
   };
 }
 
@@ -151,4 +173,6 @@ export interface ExamPaper {
   totalAllocatedMarks: number;
   updatedAt: string;
   omr?: OmrConfig;
+  /** Direct layout edits made in live preview (keyed by element id e.g. 'header', 'q-xxx', 'sec-xxx') */
+  layoutOverrides?: Record<string, ElementOverride>;
 }

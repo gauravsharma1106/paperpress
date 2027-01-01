@@ -46,9 +46,24 @@ export const Navbar: React.FC<NavbarProps> = ({
           { number: 4, short: 'Export', label: 'Print & Export' },
         ];
 
-  const accentText = paperMode === 'omr' ? 'text-[#b44c2a]' : 'text-[#1b365d]';
-  const accentBg = paperMode === 'omr' ? 'bg-[#b44c2a]' : 'bg-[#1b365d]';
-  const accentBorder = paperMode === 'omr' ? 'border-[#b44c2a]' : 'border-[#1b365d]';
+  const accentText =
+    paperMode === 'omr'
+      ? 'text-[#b44c2a]'
+      : paperMode === 'worksheet'
+      ? 'text-[#2d6a4f]'
+      : 'text-[#1b365d]';
+  const accentBg =
+    paperMode === 'omr'
+      ? 'bg-[#b44c2a]'
+      : paperMode === 'worksheet'
+      ? 'bg-[#2d6a4f]'
+      : 'bg-[#1b365d]';
+  const accentBorder =
+    paperMode === 'omr'
+      ? 'border-[#b44c2a]'
+      : paperMode === 'worksheet'
+      ? 'border-[#2d6a4f]'
+      : 'border-[#1b365d]';
 
   const handlePreset = (preset: 'science' | 'math' | 'hindi') => {
     onLoadPreset(preset);
@@ -83,14 +98,20 @@ export const Navbar: React.FC<NavbarProps> = ({
             {currentStep > 0 && (
               <button
                 onClick={onSwitchMode}
-                title="Switch paper type (Normal / OMR)"
+                title="Switch paper type (Normal / Answer Space / OMR)"
                 className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border transition-colors ${
                   paperMode === 'omr'
                     ? 'bg-[#f8ede8] border-[#e6c4b5] text-[#b44c2a] hover:bg-[#f2dfd6]'
+                    : paperMode === 'worksheet'
+                    ? 'bg-[#edf5f0] border-[#b7dcc6] text-[#2d6a4f] hover:bg-[#dfeee5]'
                     : 'bg-[#eef2f6] border-[#c8d4e3] text-[#1b365d] hover:bg-[#e1e8f0]'
                 }`}
               >
-                {paperMode === 'omr' ? 'OMR Test' : 'Normal Paper'}
+                {paperMode === 'omr'
+                  ? 'OMR Test'
+                  : paperMode === 'worksheet'
+                  ? 'Answer Space'
+                  : 'Normal Paper'}
               </button>
             )}
           </div>

@@ -301,3 +301,159 @@ export function parsePastedExamText(rawText: string): ExamSection[] {
 
   return sections;
 }
+
+export interface DuplicateMatch {
+  /** 0-based line index where the duplicate question starts */
+  startLine: number;
+  /** 0-based line index (inclusive) where the duplicate question block ends */
+  endLine: number;
+  /** 0-based line index of the first/original occurrence */
+  originalStartLine: number;
+  /** Display label e.g. "Q5" or "Line 14" */
+  label: string;
+  /** Display label of the first occurrence */
+  originalLabel: string;
+  /** Short snippet of the duplicated question stem */
+  snippet: string;
+}
+
+function normalizeQuestionFingerprint(blockText: string): string {
+  // Remove answer hints, marks tags, option prefixes? Keep options stripped so same question text flags duplicate
+  const { cleanText: noAns } = extractAnswer(blockText);
+  const { cleanText: stemOnly } = extractMcqOptions(noAns);
+  const { cleanText: noMarks } = extractMarks(stemOnly);
+  return noMarks
+    .toLowerCase()
+    .replace(/[\[\](){}.,?!:;'"`“”‘’\-–—]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+interface RawQuestionBlock {
+  startLine: number;
+  endLine: number;
+  label: string;
+  rawLines: string[];
+  fingerprint: string;
+}
+
+function collectRawQuestionBlocks(rawText: string): RawQuestionBlock[] {
+  const lines = rawText.split(/\r?\n/);
+  const blocks: RawQuestionBlock[] = [];
+
+  let active: { startLine: number; label: string; rawLines: string[] } | null = null;
+  let seq = 1;
+
+  const commit = (endLine: number) => {
+    if (!active) return;
+    // Trim trailing blank lines from endLine
+    let actualEnd = endLine;
+    while (actualEnd > active.startLine && !lines[actualEnd]?.trim()) {
+      actualEnd--;
+    }
+    const text = active.rawLines.join('\n').trim();
+    if (text && text.toUpperCase() !== 'OR' && text.toUpperCase() !== '[OR]') {
+      const fp = normalizeQuestionFingerprint(text);
+      if (fp.length >= 6) {
+        blocks.push({
+          startLine: active.startLine,
+          endLine: actualEnd,
+          label: active.label,
+          rawLines: active.rawLines,
+          fingerprint: fp,
+        });
+      }
+    }
+    active = null;
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (!trimmed) {
+      if (active) active.rawLines.push('');
+      continue;
+    }
+
+    if (isSectionHeader(trimmed)) {
+      commit(i - 1);
+      continue;
+    }
+
+    if (trimmed.toUpperCase() === 'OR' || trimmed.toUpperCase() === '[OR]') {
+      commit(i - 1);
+      continue;
+    }
+
+    const starter = isQuestionStarter(trimmed);
+    if (starter.isMatch) {
+      commit(i - 1);
+      const qLabel = starter.numStr ? `Q${starter.numStr}` : `Q${seq}`;
+      seq++;
+      active = {
+        startLine: i,
+        label: qLabel,
+        rawLines: starter.restOfLine?.trim() ? [starter.restOfLine.trim()] : [],
+      };
+      continue;
+    }
+
+    if (active) {
+      active.rawLines.push(trimmed);
+    }
+  }
+  commit(lines.length - 1);
+  return blocks;
+}
+
+/**
+ * Detects duplicate question blocks inside the raw pasted/typed question text.
+ * Ignores question numbers, marks tags like [2 Marks], and minor punctuation differences.
+ */
+export function detectDuplicatesInRawText(rawText: string): {
+  duplicates: DuplicateMatch[];
+  duplicateLineSet: Set<number>;
+} {
+  const duplicateLineSet = new Set<number>();
+  const duplicates: DuplicateMatch[] = [];
+  if (!rawText || !rawText.trim()) {
+    return { duplicates, duplicateLineSet };
+  }
+
+  const blocks = collectRawQuestionBlocks(rawText);
+  const firstSeen = new Map<string, RawQuestionBlock>();
+
+  for (const block of blocks) {
+    const prev = firstSeen.get(block.fingerprint);
+    if (prev) {
+      for (let ln = block.startLine; ln <= block.endLine; ln++) {
+        duplicateLineSet.add(ln);
+      }
+      const snippet = block.rawLines
+        .filter(Boolean)[0]
+        ?.slice(0, 72) || block.fingerprint.slice(0, 72);
+      duplicates.push({
+        startLine: block.startLine,
+        endLine: block.endLine,
+        originalStartLine: prev.startLine,
+        label: block.label,
+        originalLabel: prev.label,
+        snippet,
+      });
+    } else {
+      firstSeen.set(block.fingerprint, block);
+    }
+  }
+
+  return { duplicates, duplicateLineSet };
+}
+
+/** Removes all duplicate question blocks from raw text, preserving the first occurrence. */
+export function removeDuplicateQuestionsFromRawText(rawText: string): string {
+  const { duplicateLineSet } = detectDuplicatesInRawText(rawText);
+  if (duplicateLineSet.size === 0) return rawText;
+
+  const lines = rawText.split(/\r?\n/);
+  const kept = lines.filter((_, idx) => !duplicateLineSet.has(idx));
+  // Collapse 3+ consecutive blank lines down to 1 blank line
+  return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+}

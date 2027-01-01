@@ -1,12 +1,19 @@
 'use client';
 
 import React, { useState, useMemo, useRef, useCallback, useEffect } from 'react';
-import { ExamPaper, ExamSection, QuestionItem, McqLayout } from '@/types/exam';
-import { A4PaperPreview } from './A4PaperPreview';
+import {
+  ExamPaper,
+  ExamSection,
+  QuestionItem,
+  McqLayout,
+  ElementOverride,
+  AnswerSpaceStyle,
+} from '@/types/exam';
+import { A4PaperPreview, InlineTextPatch } from './A4PaperPreview';
 import { ZoomablePreviewViewport } from './ZoomablePreviewViewport';
 import { MathRenderer } from './MathRenderer';
 import { QuestionBankModal } from './QuestionBankModal';
-import { addQuestionToBank } from '@/lib/storage';
+import { addQuestionToBank, addQuestionsBatchToBank } from '@/lib/storage';
 import { checkPaperHealth } from '@/lib/paper-health';
 import { renumberSections } from '@/lib/set-shuffler';
 import {
@@ -33,6 +40,12 @@ import {
   Table2,
   AlignLeft,
   ListOrdered,
+  Eye,
+  EyeOff,
+  Move,
+  RotateCcw,
+  SlidersHorizontal,
+  PenLine,
 } from 'lucide-react';
 
 interface Step3EditorProps {
@@ -60,20 +73,29 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
   const [scaleMode, setScaleMode] = useState<'fit' | number>('fit');
   const [fitScale, setFitScale] = useState<number>(0.65);
   const [showAnswerKeyInPreview, setShowAnswerKeyInPreview] = useState<boolean>(false);
+  const [interactiveEdit, setInteractiveEdit] = useState<boolean>(false);
+  const [controlsDrawerOpen, setControlsDrawerOpen] = useState<boolean>(false);
   const [activeSectionId, setActiveSectionId] = useState<string>(paper.sections[0]?.id || '');
   const [pageCount, setPageCount] = useState<number>(1);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [bankOpen, setBankOpen] = useState<boolean>(false);
   const [healthOpen, setHealthOpen] = useState<boolean>(false);
   const [savedNoticeId, setSavedNoticeId] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [bulkMarks, setBulkMarks] = useState<string>('');
   const previewContainerRef = useRef<HTMLDivElement>(null);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 2600);
+  };
 
   // Keyboard shortcuts: Ctrl+Z / Ctrl+Y for Undo/Redo
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      const inInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA';
+      const inInput =
+        target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;
       if ((e.ctrlKey || e.metaKey) && !inInput) {
         if (e.key.toLowerCase() === 'z' && !e.shiftKey && onUndo && canUndo) {
           e.preventDefault();
@@ -136,9 +158,15 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
     [paper.sections]
   );
 
+  const allQuestions = useMemo(
+    () => paper.sections.flatMap((s) => s.questions),
+    [paper.sections]
+  );
+
   const healthIssues = useMemo(() => checkPaperHealth(paper), [paper]);
   const maxMarks = paper.template.metadata.maxMarks;
   const marksMatch = totalAllocatedMarks === maxMarks;
+  const overrideCount = Object.keys(paper.layoutOverrides || {}).length;
 
   const updateSections = (newSections: ExamSection[]) => {
     const newTotal = newSections.reduce(
@@ -155,6 +183,97 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
     });
   };
 
+  const updateTemplateStyling = (fields: Partial<ExamPaper['template']['styling']>) => {
+    onChange({
+      ...paper,
+      template: {
+        ...paper.template,
+        styling: { ...paper.template.styling, ...fields },
+      },
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const updateTemplateMetadata = (fields: Partial<ExamPaper['template']['metadata']>) => {
+    onChange({
+      ...paper,
+      template: {
+        ...paper.template,
+        metadata: { ...paper.template.metadata, ...fields },
+      },
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const handleUpdateOverride = useCallback(
+    (elementId: string, override: ElementOverride | null) => {
+      const next = { ...(paper.layoutOverrides || {}) };
+      if (override === null) {
+        delete next[elementId];
+      } else {
+        next[elementId] = override;
+      }
+      onChange({
+        ...paper,
+        layoutOverrides: next,
+        updatedAt: new Date().toISOString(),
+      });
+    },
+    [paper, onChange]
+  );
+
+  const handleResetAllOverrides = () => {
+    onChange({
+      ...paper,
+      layoutOverrides: {},
+      updatedAt: new Date().toISOString(),
+    });
+    showToast('Reset all positions & sizes');
+  };
+
+  const handleInlineTextEdit = useCallback(
+    (patch: InlineTextPatch) => {
+      if (patch.type === 'institution-name') {
+        onChange({
+          ...paper,
+          template: {
+            ...paper.template,
+            institution: { ...paper.template.institution, name: patch.value },
+          },
+          updatedAt: new Date().toISOString(),
+        });
+      } else if (patch.type === 'exam-title') {
+        onChange({
+          ...paper,
+          title: patch.value,
+          template: { ...paper.template, examTitle: patch.value },
+          updatedAt: new Date().toISOString(),
+        });
+      } else if (patch.type === 'section-title' && patch.sectionId) {
+        updateSections(
+          paper.sections.map((s) =>
+            s.id === patch.sectionId ? { ...s, title: patch.value } : s
+          )
+        );
+      } else if (patch.type === 'question-text' && patch.sectionId && patch.questionId) {
+        updateSections(
+          paper.sections.map((s) =>
+            s.id === patch.sectionId
+              ? {
+                  ...s,
+                  questions: s.questions.map((q) =>
+                    q.id === patch.questionId ? { ...q, text: patch.value } : q
+                  ),
+                }
+              : s
+          )
+        );
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [paper, onChange]
+  );
+
   const addSection = () => {
     const newSec: ExamSection = {
       id: `sec_${Date.now()}`,
@@ -166,19 +285,37 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
     setActiveSectionId(newSec.id);
   };
 
-  const updateSectionTitle = (secId: string, title: string, description: string) => {
+  const updateSectionFields = (secId: string, fields: Partial<ExamSection>) => {
     updateSections(
-      paper.sections.map((s) => (s.id === secId ? { ...s, title, description } : s))
+      paper.sections.map((s) => (s.id === secId ? { ...s, ...fields } : s))
     );
   };
 
   const deleteSection = (secId: string) => {
-    if (paper.sections.length <= 1) return;
+    if (paper.sections.length <= 1) {
+      // Even when only 1 section exists, allow clearing & hiding its title completely!
+      updateSectionFields(secId, { title: '', description: '', hideTitle: true });
+      showToast('Section header hidden from paper');
+      return;
+    }
+    const target = paper.sections.find((s) => s.id === secId);
     const updated = paper.sections.filter((s) => s.id !== secId);
+    // Keep any questions from deleted section by moving them into first remaining section if user wants, or delete cleanly
+    if (target && target.questions.length > 0) {
+      const keepQuestions = confirm(
+        `Delete "${target.title || 'this section'}"?\n\nClick OK to remove the section header AND keep its ${target.questions.length} question(s) in "${updated[0].title || 'the remaining section'}".\nClick Cancel to abort.`
+      );
+      if (!keepQuestions) return;
+      updated[0] = {
+        ...updated[0],
+        questions: [...updated[0].questions, ...target.questions],
+      };
+    }
     updateSections(updated);
     if (activeSectionId === secId) {
       setActiveSectionId(updated[0]?.id || '');
     }
+    showToast('Section deleted');
   };
 
   const applyBulkMarks = (secId: string) => {
@@ -238,10 +375,7 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
         s.id === targetId
           ? {
               ...s,
-              questions: [
-                ...s.questions,
-                { ...q, number: `${s.questions.length + 1}` },
-              ],
+              questions: [...s.questions, { ...q, number: `${s.questions.length + 1}` }],
             }
           : s
       )
@@ -257,6 +391,27 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
     });
     setSavedNoticeId(q.id);
     setTimeout(() => setSavedNoticeId(null), 1600);
+  };
+
+  const handleSaveAllToBank = (qs: QuestionItem[] = allQuestions, scopeLabel = 'paper') => {
+    if (qs.length === 0) {
+      showToast('No questions to save');
+      return;
+    }
+    const { addedCount, skippedCount } = addQuestionsBatchToBank(qs, {
+      subject: paper.template.metadata.subject,
+      gradeClass: paper.template.metadata.gradeClass,
+      difficulty: 'medium',
+    });
+    if (addedCount > 0) {
+      showToast(
+        `Saved ${addedCount} question${addedCount > 1 ? 's' : ''} from ${scopeLabel} to Bank${
+          skippedCount > 0 ? ` (${skippedCount} already saved)` : ''
+        }`
+      );
+    } else {
+      showToast(`All ${skippedCount} questions are already in Question Bank`);
+    }
   };
 
   const updateQuestion = (secId: string, qId: string, fields: Partial<QuestionItem>) => {
@@ -390,12 +545,15 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
 
   const activeSection =
     paper.sections.find((s) => s.id === activeSectionId) || paper.sections[0];
+  const answerSpaceEnabled = Boolean(paper.template.styling.answerSpaceEnabled);
+  const answerSpaceLines = paper.template.styling.answerSpaceLines ?? 3;
+  const answerSpaceStyle = paper.template.styling.answerSpaceStyle || 'lines';
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col gap-3 pb-20 lg:pb-0 lg:overflow-hidden">
+    <div className="flex-1 min-h-0 flex flex-col gap-2.5 pb-20 lg:pb-0 lg:overflow-hidden">
       {/* Compact toolbar */}
       <div className="bg-[#fffefc] rounded-lg border border-[#e0dbd1] px-3 py-2 flex flex-wrap items-center justify-between gap-2 flex-shrink-0">
-        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <h1 className="font-display text-base sm:text-lg font-bold text-[#1c1917]">
             Question Editor
           </h1>
@@ -406,7 +564,7 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
                 ? 'bg-[#edf5f0] border-[#b7dcc6] text-[#2d6a4f]'
                 : 'bg-[#fdf4ee] border-[#ecc9b5] text-[#9e3e1f]'
             }`}
-            title="View paper health checks"
+            title="Paper health check"
           >
             {marksMatch && healthIssues.length === 0 ? (
               <Check className="w-3 h-3" />
@@ -414,8 +572,8 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
               <AlertCircle className="w-3 h-3" />
             )}
             <span>
-              {totalAllocatedMarks} / {maxMarks}m
-              {healthIssues.length > 0 ? ` · ${healthIssues.length} note${healthIssues.length > 1 ? 's' : ''}` : ''}
+              {totalAllocatedMarks}/{maxMarks}m
+              {healthIssues.length > 0 ? ` · ${healthIssues.length}` : ''}
             </span>
           </button>
 
@@ -439,12 +597,57 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
             </button>
           </div>
 
+          {/* Question Bank + Save All */}
+          <div className="inline-flex items-center rounded border border-[#d6d0c4] bg-white overflow-hidden">
+            <button
+              onClick={() => setBankOpen(true)}
+              className="inline-flex items-center gap-1 px-2 py-1 hover:bg-[#e9e4da] text-[11px] font-medium text-[#1c1917]"
+              title="Open Question Bank"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-[#1b365d]" />
+              <span>Bank</span>
+            </button>
+            <button
+              onClick={() => handleSaveAllToBank(allQuestions, 'paper')}
+              className="inline-flex items-center gap-1 px-2 py-1 hover:bg-[#e9e4da] text-[11px] font-medium text-[#1b365d] border-l border-[#e0dbd1]"
+              title="Save ALL questions in this paper to Question Bank"
+            >
+              <BookmarkPlus className="w-3 h-3" />
+              <span className="hidden sm:inline">Save All</span>
+            </button>
+          </div>
+
+          {/* One-click Answer Space toggle */}
           <button
-            onClick={() => setBankOpen(true)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#d6d0c4] bg-white hover:bg-[#e9e4da] text-[11px] font-medium text-[#1c1917]"
+            onClick={() =>
+              updateTemplateStyling({
+                answerSpaceEnabled: !answerSpaceEnabled,
+                answerSpaceLines: paper.template.styling.answerSpaceLines ?? 3,
+              })
+            }
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border transition-colors ${
+              answerSpaceEnabled
+                ? 'bg-[#2d6a4f] border-[#2d6a4f] text-white'
+                : 'bg-white border-[#d6d0c4] text-[#44403c] hover:bg-[#e9e4da]'
+            }`}
+            title="One-click toggle to add student writing space below each question"
           >
-            <BookOpen className="w-3.5 h-3.5 text-[#1b365d]" />
-            <span>Bank</span>
+            <PenLine className="w-3 h-3" />
+            <span className="hidden sm:inline">Answer Space</span>
+          </button>
+
+          {/* Paper Options (Instructions / Watermark Opacity / Spacing size) */}
+          <button
+            onClick={() => setControlsDrawerOpen((v) => !v)}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border transition-colors ${
+              controlsDrawerOpen
+                ? 'bg-[#1c1917] border-[#1c1917] text-white'
+                : 'bg-white border-[#d6d0c4] text-[#44403c] hover:bg-[#e9e4da]'
+            }`}
+            title="Paper options: Instructions, Watermark Opacity, Answer Spacing"
+          >
+            <SlidersHorizontal className="w-3 h-3" />
+            <span className="hidden sm:inline">Options</span>
           </button>
         </div>
 
@@ -452,7 +655,7 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
           <button
             onClick={() => applyRenumber('continuous')}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#d6d0c4] bg-white hover:bg-[#e9e4da] text-[11px] font-medium text-[#44403c]"
-            title="Renumber all questions continuously (1, 2, 3...)"
+            title="Renumber all questions continuously"
           >
             <ListOrdered className="w-3.5 h-3.5" />
             <span>Renumber</span>
@@ -472,6 +675,106 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Toast confirmation */}
+      {toastMsg && (
+        <div className="bg-[#1c1917] text-white rounded-md px-3.5 py-1.5 text-xs font-medium flex-shrink-0 flex items-center gap-2 self-start">
+          <Check className="w-3.5 h-3.5 text-[#6ee7b7]" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
+
+      {/* Paper Options Strip: Instructions tick + Watermark opacity + Answer space sizing */}
+      {controlsDrawerOpen && (
+        <div className="bg-[#fffefc] rounded-lg border border-[#e0dbd1] px-3.5 py-3 flex-shrink-0 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+          {/* 1. General Instructions Checkbox */}
+          <div className="space-y-1.5">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-[#78716c] block">
+              General Instructions
+            </span>
+            <label className="inline-flex items-center gap-2 cursor-pointer text-[#1c1917] font-medium">
+              <input
+                type="checkbox"
+                checked={Boolean(paper.template.metadata.showInstructions)}
+                onChange={(e) =>
+                  updateTemplateMetadata({ showInstructions: e.target.checked })
+                }
+                className="w-4 h-4 accent-[#1b365d]"
+              />
+              <span>Show General Instructions on paper</span>
+            </label>
+          </div>
+
+          {/* 2. Watermark Text & Live Opacity Slider */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[#78716c]">
+              <span>Watermark &amp; Opacity</span>
+              <span className="tabular-nums text-[#1c1917]">
+                {Math.round((paper.template.styling.watermarkOpacity ?? 0.08) * 100)}%
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={paper.template.styling.watermarkText || ''}
+                onChange={(e) => updateTemplateStyling({ watermarkText: e.target.value })}
+                placeholder="Watermark text..."
+                className="w-32 px-2 py-1 rounded border border-[#d6d0c4] text-xs bg-white"
+              />
+              <input
+                type="range"
+                min="0"
+                max="0.3"
+                step="0.01"
+                value={paper.template.styling.watermarkOpacity ?? 0.08}
+                onChange={(e) =>
+                  updateTemplateStyling({ watermarkOpacity: parseFloat(e.target.value) })
+                }
+                className="flex-1 accent-[#1b365d]"
+                title="Adjust watermark opacity"
+              />
+            </div>
+          </div>
+
+          {/* 3. Answer Space Adjustment */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[#78716c]">
+              <span>Answer Space ({answerSpaceEnabled ? 'ON' : 'OFF'})</span>
+              <span className="tabular-nums text-[#2d6a4f]">{answerSpaceLines} lines</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="range"
+                min="1"
+                max="12"
+                step="1"
+                value={answerSpaceLines}
+                onChange={(e) =>
+                  updateTemplateStyling({
+                    answerSpaceEnabled: true,
+                    answerSpaceLines: parseInt(e.target.value, 10),
+                  })
+                }
+                className="flex-1 accent-[#2d6a4f]"
+              />
+              <select
+                value={answerSpaceStyle}
+                onChange={(e) =>
+                  updateTemplateStyling({
+                    answerSpaceEnabled: true,
+                    answerSpaceStyle: e.target.value as AnswerSpaceStyle,
+                  })
+                }
+                className="px-2 py-1 rounded border border-[#d6d0c4] text-[11px] bg-white"
+              >
+                <option value="lines">Lines</option>
+                <option value="blank">Blank Box</option>
+                <option value="grid">Grid</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Paper health popover */}
       {healthOpen && healthIssues.length > 0 && (
@@ -537,13 +840,14 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
                   <button
                     key={sec.id}
                     onClick={() => setActiveSectionId(sec.id)}
-                    className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors border ${
+                    className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors border inline-flex items-center gap-1.5 ${
                       isActive
                         ? 'bg-[#1b365d] border-[#1b365d] text-white'
                         : 'bg-[#faf8f4] border-[#e0dbd1] text-[#44403c] hover:bg-[#e9e4da]'
                     }`}
                   >
-                    {sec.title}{' '}
+                    {sec.hideTitle && <EyeOff className="w-3 h-3 opacity-70" />}
+                    <span>{sec.title || 'Untitled Section'}</span>
                     <span className={`tabular-nums ${isActive ? 'text-white/75' : 'text-[#a8a29e]'}`}>
                       ({sec.questions.length})
                     </span>
@@ -555,65 +859,101 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
 
           {activeSection && (
             <div className="space-y-3">
-              {/* Section header edit + Bulk Marks */}
+              {/* Section header edit + Hide on Paper + Delete + Bulk Marks */}
               <div className="bg-[#fffefc] rounded-lg border border-[#e0dbd1] p-3.5 space-y-2.5">
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
                     value={activeSection.title}
                     onChange={(e) =>
-                      updateSectionTitle(
-                        activeSection.id,
-                        e.target.value,
-                        activeSection.description || ''
-                      )
+                      updateSectionFields(activeSection.id, { title: e.target.value })
                     }
-                    className="flex-1 text-sm font-semibold text-[#1c1917] border-b border-[#d6d0c4] focus:border-[#1b365d] focus:outline-none pb-1"
-                    placeholder="SECTION A"
+                    className={`flex-1 text-sm font-semibold border-b border-[#d6d0c4] focus:border-[#1b365d] focus:outline-none pb-1 ${
+                      activeSection.hideTitle ? 'text-[#a8a29e] line-through' : 'text-[#1c1917]'
+                    }`}
+                    placeholder="Section heading (leave blank to omit)"
                   />
-                  {paper.sections.length > 1 && (
-                    <button
-                      onClick={() => deleteSection(activeSection.id)}
-                      className="text-[#a8a29e] hover:text-red-700 p-1"
-                      title="Delete section"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+                  <button
+                    onClick={() =>
+                      updateSectionFields(activeSection.id, {
+                        hideTitle: !activeSection.hideTitle,
+                      })
+                    }
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium ${
+                      activeSection.hideTitle
+                        ? 'bg-[#fdf4ee] border-[#ecc9b5] text-[#9e3e1f]'
+                        : 'bg-white border-[#d6d0c4] text-[#44403c] hover:bg-[#e9e4da]'
+                    }`}
+                    title={
+                      activeSection.hideTitle
+                        ? 'Section title is hidden on paper — click to show'
+                        : 'Hide section title on paper (keeps section in editor)'
+                    }
+                  >
+                    {activeSection.hideTitle ? (
+                      <>
+                        <EyeOff className="w-3 h-3" /> Hidden
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="w-3 h-3" /> Visible
+                      </>
+                    )}
+                  </button>
+                  <button
+                    onClick={() => deleteSection(activeSection.id)}
+                    className="text-[#a8a29e] hover:text-red-700 p-1"
+                    title="Delete section heading"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
                 <input
                   type="text"
                   value={activeSection.description || ''}
                   onChange={(e) =>
-                    updateSectionTitle(activeSection.id, activeSection.title, e.target.value)
+                    updateSectionFields(activeSection.id, { description: e.target.value })
                   }
                   className="w-full text-xs text-[#57534e] italic border-b border-[#ece7dd] focus:border-[#1b365d] focus:outline-none pb-1"
                   placeholder="Section instruction (optional)"
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[#78716c]">Bulk set marks:</span>
+                    <span className="text-[#78716c]">Bulk marks:</span>
                     <input
                       type="number"
                       min={0}
                       value={bulkMarks}
                       onChange={(e) => setBulkMarks(e.target.value)}
-                      placeholder="e.g. 2"
-                      className="w-14 px-1.5 py-0.5 rounded border border-[#d6d0c4] tabular-nums"
+                      placeholder="2"
+                      className="w-12 px-1.5 py-0.5 rounded border border-[#d6d0c4] tabular-nums"
                     />
                     <button
                       onClick={() => applyBulkMarks(activeSection.id)}
                       className="px-2 py-0.5 rounded border border-[#d6d0c4] bg-[#faf8f4] hover:bg-[#e9e4da] font-medium text-[#1c1917]"
                     >
-                      Apply all
+                      Apply
                     </button>
                   </div>
-                  <button
-                    onClick={() => applyRenumber('per-section')}
-                    className="text-[#1b365d] hover:underline font-medium"
-                  >
-                    Restart Q# per section
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <button
+                      onClick={() =>
+                        handleSaveAllToBank(
+                          activeSection.questions,
+                          activeSection.title || 'section'
+                        )
+                      }
+                      className="text-[#1b365d] hover:underline font-medium"
+                    >
+                      Save section to bank
+                    </button>
+                    <button
+                      onClick={() => applyRenumber('per-section')}
+                      className="text-[#57534e] hover:underline font-medium"
+                    >
+                      Restart Q#
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -623,7 +963,7 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
                   key={q.id}
                   className="bg-[#fffefc] rounded-lg border border-[#e0dbd1] p-3.5 space-y-3"
                 >
-                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#ece7dd]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#ece7dd]">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-semibold text-[#78716c]">Q</span>
                       <input
@@ -687,7 +1027,6 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
                     </div>
                   </div>
 
-                  {/* Optional Passage */}
                   {q.passage !== undefined && (
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[#78716c]">
@@ -731,7 +1070,6 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
                     )}
                   </div>
 
-                  {/* Optional Table / Match-the-Following editor */}
                   {q.table && (
                     <div className="border border-[#e0dbd1] rounded p-2 bg-[#faf8f4] space-y-1.5">
                       <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[#78716c]">
@@ -795,61 +1133,85 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
                     </div>
                   )}
 
-                  {/* Rich element action strip */}
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {q.imageUrl ? (
-                      <div className="relative inline-block border border-[#e0dbd1] rounded p-1 bg-white">
-                        <img src={q.imageUrl} alt="Diagram" className="h-14 max-w-xs object-contain" />
-                        <button
-                          onClick={() => updateQuestion(activeSection.id, q.id, { imageUrl: '' })}
-                          className="absolute -top-1.5 -right-1.5 bg-[#1c1917] text-white rounded-full p-0.5"
-                          title="Remove image"
-                        >
-                          <X className="w-2.5 h-2.5" />
-                        </button>
-                      </div>
-                    ) : (
-                      <label className="cursor-pointer inline-flex items-center gap-1 px-2 py-1 rounded border border-[#d6d0c4] bg-[#faf8f4] hover:bg-[#e9e4da] text-[11px] font-medium text-[#44403c]">
-                        <ImageIcon className="w-3 h-3" />
-                        Image
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={(e) => handleImageUpload(activeSection.id, q.id, e)}
-                          className="hidden"
-                        />
-                      </label>
-                    )}
+                  {/* Rich element strip + Per-question Answer Lines */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {q.imageUrl ? (
+                        <div className="relative inline-block border border-[#e0dbd1] rounded p-1 bg-white">
+                          <img src={q.imageUrl} alt="Diagram" className="h-14 max-w-xs object-contain" />
+                          <button
+                            onClick={() => updateQuestion(activeSection.id, q.id, { imageUrl: '' })}
+                            className="absolute -top-1.5 -right-1.5 bg-[#1c1917] text-white rounded-full p-0.5"
+                            title="Remove image"
+                          >
+                            <X className="w-2.5 h-2.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <label className="cursor-pointer inline-flex items-center gap-1 px-2 py-1 rounded border border-[#d6d0c4] bg-[#faf8f4] hover:bg-[#e9e4da] text-[11px] font-medium text-[#44403c]">
+                          <ImageIcon className="w-3 h-3" />
+                          Image
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => handleImageUpload(activeSection.id, q.id, e)}
+                            className="hidden"
+                          />
+                        </label>
+                      )}
 
-                    <button
-                      onClick={() =>
-                        updateQuestion(activeSection.id, q.id, {
-                          passage: q.passage === undefined ? '' : undefined,
-                        })
-                      }
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#d6d0c4] bg-white hover:bg-[#e9e4da] text-[11px] font-medium text-[#44403c]"
-                    >
-                      <AlignLeft className="w-3 h-3" /> Passage
-                    </button>
-
-                    <button
-                      onClick={() => toggleTable(activeSection.id, q)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#d6d0c4] bg-white hover:bg-[#e9e4da] text-[11px] font-medium text-[#44403c]"
-                    >
-                      <Table2 className="w-3 h-3" /> Table
-                    </button>
-
-                    {!q.options && (
                       <button
-                        onClick={() => addOption(activeSection.id, q.id)}
+                        onClick={() =>
+                          updateQuestion(activeSection.id, q.id, {
+                            passage: q.passage === undefined ? '' : undefined,
+                          })
+                        }
                         className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#d6d0c4] bg-white hover:bg-[#e9e4da] text-[11px] font-medium text-[#44403c]"
                       >
-                        <Plus className="w-3 h-3" /> MCQ options
+                        <AlignLeft className="w-3 h-3" /> Passage
                       </button>
-                    )}
+
+                      <button
+                        onClick={() => toggleTable(activeSection.id, q)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#d6d0c4] bg-white hover:bg-[#e9e4da] text-[11px] font-medium text-[#44403c]"
+                      >
+                        <Table2 className="w-3 h-3" /> Table
+                      </button>
+
+                      {!q.options && (
+                        <button
+                          onClick={() => addOption(activeSection.id, q.id)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#d6d0c4] bg-white hover:bg-[#e9e4da] text-[11px] font-medium text-[#44403c]"
+                        >
+                          <Plus className="w-3 h-3" /> MCQ
+                        </button>
+                      )}
+                    </div>
+
+                    <label className="inline-flex items-center gap-1 text-[11px] text-[#57534e]">
+                      <span>Ans lines:</span>
+                      <select
+                        value={q.answerLines === undefined ? 'auto' : String(q.answerLines)}
+                        onChange={(e) =>
+                          updateQuestion(activeSection.id, q.id, {
+                            answerLines:
+                              e.target.value === 'auto' ? undefined : parseInt(e.target.value, 10),
+                          })
+                        }
+                        className="border border-[#d6d0c4] rounded px-1 py-0.5 text-[11px] bg-white tabular-nums"
+                      >
+                        <option value="auto">Auto</option>
+                        <option value="0">0</option>
+                        <option value="2">2</option>
+                        <option value="3">3</option>
+                        <option value="4">4</option>
+                        <option value="6">6</option>
+                        <option value="8">8</option>
+                        <option value="10">10</option>
+                      </select>
+                    </label>
                   </div>
 
-                  {/* MCQ Options */}
                   {q.options && q.options.length > 0 && (
                     <div className="pt-2.5 border-t border-[#ece7dd] space-y-2">
                       <div className="flex items-center justify-between">
@@ -896,7 +1258,6 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
                     </div>
                   )}
 
-                  {/* OR choice & Answer hint */}
                   <div className="grid grid-cols-1 gap-2 pt-2 border-t border-[#ece7dd]">
                     <label className="inline-flex items-center gap-2 text-xs text-[#44403c] cursor-pointer">
                       <input
@@ -954,7 +1315,7 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
           )}
         </div>
 
-        {/* RIGHT: Fixed Live Auto-Fit + Pinch-Zoomable Preview */}
+        {/* RIGHT: Fixed Live Auto-Fit + Pinch-Zoomable + Directly Editable Preview */}
         <div
           ref={previewContainerRef}
           className={`lg:col-span-6 min-w-0 lg:h-full lg:min-h-0 lg:flex lg:flex-col ${
@@ -962,29 +1323,48 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
           }`}
         >
           <div className="bg-[#fffefc] rounded-lg border border-[#e0dbd1] overflow-hidden flex flex-col flex-1 min-h-0">
-            <div className="px-2.5 sm:px-3 py-2 border-b border-[#e0dbd1] bg-[#f8f5ef] flex flex-wrap items-center justify-between gap-2 flex-shrink-0">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold text-[#44403c] whitespace-nowrap">
-                  Preview
-                </span>
+            <div className="px-2.5 sm:px-3 py-2 border-b border-[#e0dbd1] bg-[#f8f5ef] flex flex-wrap items-center justify-between gap-1.5 flex-shrink-0">
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => setInteractiveEdit((v) => !v)}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border transition-colors ${
+                    interactiveEdit
+                      ? 'bg-[#1b365d] border-[#1b365d] text-white'
+                      : 'bg-[#fffefc] border-[#d6d0c4] text-[#1c1917] hover:bg-[#ece7dd]'
+                  }`}
+                  title="Drag, resize, align, or edit text directly on the live preview"
+                >
+                  <Move className="w-3 h-3" />
+                  <span>{interactiveEdit ? 'Editing Layout' : 'Move / Edit'}</span>
+                </button>
+
+                {overrideCount > 0 && (
+                  <button
+                    onClick={handleResetAllOverrides}
+                    className="inline-flex items-center gap-1 px-1.5 py-1 rounded text-[10px] font-medium border border-[#d6d0c4] bg-white hover:bg-red-50 hover:text-red-700 text-[#57534e]"
+                    title="Reset all moved/resized positions"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    Reset ({overrideCount})
+                  </button>
+                )}
+
                 {pageCount > 1 && (
                   <div className="flex items-center border border-[#d6d0c4] rounded bg-[#fffefc] text-[11px] tabular-nums">
                     <button
                       onClick={() => jumpToPage(currentPage - 1)}
                       disabled={currentPage <= 1}
                       className="p-0.5 text-[#57534e] hover:text-[#1c1917] disabled:opacity-30"
-                      title="Previous page"
                     >
                       <ChevronLeft className="w-3.5 h-3.5" />
                     </button>
                     <span className="px-1.5 text-[10px] font-medium text-[#44403c]">
-                      {currentPage} / {pageCount}
+                      {currentPage}/{pageCount}
                     </span>
                     <button
                       onClick={() => jumpToPage(currentPage + 1)}
                       disabled={currentPage >= pageCount}
                       className="p-0.5 text-[#57534e] hover:text-[#1c1917] disabled:opacity-30"
-                      title="Next page"
                     >
                       <ChevronRight className="w-3.5 h-3.5" />
                     </button>
@@ -1013,7 +1393,7 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
                   </button>
                   <button
                     onClick={() => setScaleMode('fit')}
-                    className={`px-1.5 py-0.5 text-[10px] font-medium tabular-nums border-x border-[#e0dbd1] min-w-[40px] ${
+                    className={`px-1.5 py-0.5 text-[10px] font-medium tabular-nums border-x border-[#e0dbd1] min-w-[38px] ${
                       scaleMode === 'fit' ? 'text-[#1b365d] font-semibold' : 'text-[#57534e]'
                     }`}
                   >
@@ -1050,13 +1430,21 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
                 scale={scaleMode}
                 maxFitScale={0.95}
                 showAnswerKey={showAnswerKeyInPreview}
+                interactive={interactiveEdit}
+                activeScaleValue={activeScale}
+                onUpdateOverride={handleUpdateOverride}
+                onInlineTextEdit={handleInlineTextEdit}
                 onPageCountChange={handlePageCountChange}
                 onFitScaleChange={handleFitScaleChange}
               />
             </ZoomablePreviewViewport>
 
             <div className="px-3 py-1 border-t border-[#e0dbd1] bg-[#f8f5ef] text-[10px] text-[#78716c] flex items-center justify-between flex-shrink-0">
-              <span>Pinch or Ctrl+Scroll here to zoom preview only</span>
+              <span>
+                {interactiveEdit
+                  ? 'Drag elements to move · Right handle to resize · Click text to edit'
+                  : 'Pinch or Ctrl+Scroll here to zoom preview only'}
+              </span>
               <span className="tabular-nums">{Math.round(activeScale * 100)}%</span>
             </div>
           </div>
@@ -1068,6 +1456,8 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
         open={bankOpen}
         onClose={() => setBankOpen(false)}
         onInsertQuestion={insertQuestionFromBank}
+        onSaveAllCurrent={() => handleSaveAllToBank(allQuestions, 'paper')}
+        currentQuestionCount={allQuestions.length}
       />
 
       {/* Mobile bottom action bar */}

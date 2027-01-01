@@ -17,6 +17,7 @@ export const DEFAULT_TEMPLATE: ExamTemplate = {
     duration: '3 Hours',
     maxMarks: 80,
     showStudentDetailsBox: true,
+    showInstructions: false,
   },
   instructions: [
     'The question paper comprises Four Sections: A, B, C, and D. There are 25 questions in total.',

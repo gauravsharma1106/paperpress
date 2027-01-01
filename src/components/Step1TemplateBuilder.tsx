@@ -354,10 +354,23 @@ export const Step1TemplateBuilder: React.FC<Step1TemplateBuilderProps> = ({
           </section>
 
           <section className="bg-[#fffefc] rounded-lg border border-[#e0dbd1] p-4 sm:p-5 space-y-3">
-            <div className="flex items-center justify-between pb-2.5 border-b border-[#ece7dd]">
-              <h2 className="text-sm font-semibold text-[#1c1917]">
-                General Instructions
-              </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#ece7dd]">
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={Boolean(template.metadata.showInstructions)}
+                  onChange={(e) =>
+                    updateMetadata({ showInstructions: e.target.checked })
+                  }
+                  className="w-4 h-4 accent-[#1b365d] cursor-pointer"
+                />
+                <span className="text-sm font-semibold text-[#1c1917]">
+                  General Instructions
+                </span>
+                <span className="text-[11px] text-[#78716c] font-normal">
+                  ({template.metadata.showInstructions ? 'Shown on paper' : 'Hidden on paper'})
+                </span>
+              </label>
               <button
                 onClick={addInstruction}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#d6d0c4] hover:bg-[#e9e4da] text-xs font-medium text-[#44403c]"
@@ -366,7 +379,7 @@ export const Step1TemplateBuilder: React.FC<Step1TemplateBuilderProps> = ({
                 Add Line
               </button>
             </div>
-            <div className="space-y-2">
+            <div className={`space-y-2 ${!template.metadata.showInstructions ? 'opacity-55' : ''}`}>
               {template.instructions.map((inst, index) => (
                 <div key={index} className="flex items-center gap-2">
                   <span className="w-5 text-xs text-[#a8a29e] text-right tabular-nums flex-shrink-0">

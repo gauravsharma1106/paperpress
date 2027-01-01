@@ -93,6 +93,45 @@ export function addQuestionToBank(
   return updated;
 }
 
+/**
+ * Bulk-saves an array of questions into the Question Bank, skipping exact text duplicates.
+ * Returns { updated, addedCount, skippedCount }.
+ */
+export function addQuestionsBatchToBank(
+  questions: QuestionItem[],
+  meta: { subject: string; gradeClass: string; chapter?: string; difficulty?: DifficultyLevel }
+): { updated: SavedQuestionBankItem[]; addedCount: number; skippedCount: number } {
+  const existing = loadQuestionBank();
+  const normalize = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+  const seen = new Set(existing.map((i) => normalize(i.question.text)));
+
+  const toAdd: SavedQuestionBankItem[] = [];
+  let skippedCount = 0;
+
+  for (let idx = 0; idx < questions.length; idx++) {
+    const q = questions[idx];
+    const key = normalize(q.text || '');
+    if (!key || seen.has(key)) {
+      skippedCount++;
+      continue;
+    }
+    seen.add(key);
+    toAdd.push({
+      id: `qb_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+      question: JSON.parse(JSON.stringify(q)),
+      subject: (meta.subject || 'General').trim(),
+      gradeClass: (meta.gradeClass || 'All').trim(),
+      chapter: (meta.chapter || q.chapter || 'General').trim(),
+      difficulty: meta.difficulty || q.difficulty || 'medium',
+      savedAt: new Date().toISOString(),
+    });
+  }
+
+  const updated = [...toAdd, ...existing];
+  saveQuestionBank(updated);
+  return { updated, addedCount: toAdd.length, skippedCount };
+}
+
 export function deleteFromQuestionBank(id: string): SavedQuestionBankItem[] {
   const updated = loadQuestionBank().filter((i) => i.id !== id);
   saveQuestionBank(updated);
