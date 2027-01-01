@@ -8,9 +8,12 @@ import {
   pushLocalLibraryToCloud,
   subscribeToUserRealtime,
 } from '@/lib/cloud-sync';
+import { fetchOwnProfile, touchLastSeen, UserProfile } from '@/lib/admin-api';
 
 interface AuthContextValue {
   user: User | null;
+  profile: UserProfile | null;
+  isAdmin: boolean;
   loading: boolean;
   configured: boolean;
   authModalOpen: boolean;
@@ -18,6 +21,7 @@ interface AuthContextValue {
   syncStatus: 'idle' | 'syncing' | 'synced' | 'offline';
   openAuthModal: (reason?: string) => void;
   closeAuthModal: () => void;
+  refreshProfile: () => Promise<void>;
   signOut: () => Promise<void>;
   syncNow: () => Promise<void>;
   libraryVersion: number;
@@ -26,6 +30,8 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue>({
   user: null,
+  profile: null,
+  isAdmin: false,
   loading: false,
   configured: false,
   authModalOpen: false,
@@ -33,6 +39,7 @@ const AuthContext = createContext<AuthContextValue>({
   syncStatus: 'offline',
   openAuthModal: () => {},
   closeAuthModal: () => {},
+  refreshProfile: async () => {},
   signOut: async () => {},
   syncNow: async () => {},
   libraryVersion: 0,
@@ -45,6 +52,7 @@ export function useAuth() {
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authReason, setAuthReason] = useState<string | null>(null);
@@ -63,6 +71,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAuthModalOpen(false);
     setAuthReason(null);
   }, []);
+
+  const refreshProfile = useCallback(async () => {
+    if (!user) {
+      setProfile(null);
+      return;
+    }
+    const p = await fetchOwnProfile(user.id);
+    if (p && p.status === 'suspended') {
+      const sb = getSupabaseClient();
+      if (sb) await sb.auth.signOut();
+      setUser(null);
+      setProfile(null);
+      setSyncStatus('idle');
+      setAuthReason('Your account has been suspended by an administrator.');
+      setAuthModalOpen(true);
+      return;
+    }
+    setProfile(p);
+  }, [user]);
 
   const syncNow = useCallback(async () => {
     if (!user || !isSupabaseConfigured) return;
@@ -92,7 +119,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const { data: sub } = sb.auth.onAuthStateChange((_event, session) => {
       setUser(session?.user ?? null);
-      if (session?.user) {
+      if (!session?.user) {
+        setProfile(null);
+      } else {
         setAuthModalOpen(false);
         setAuthReason(null);
       }
@@ -103,14 +132,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  // Subscribe to real-time updates whenever a user is signed in
+  // Fetch profile, enforce suspension check & subscribe to real-time updates
   useEffect(() => {
-    if (!user || !isSupabaseConfigured) return;
+    if (!user || !isSupabaseConfigured) {
+      setProfile(null);
+      return;
+    }
     let active = true;
 
     (async () => {
       setSyncStatus('syncing');
       try {
+        const p = await fetchOwnProfile(user.id);
+        if (!active) return;
+
+        if (p && p.status === 'suspended') {
+          const sb = getSupabaseClient();
+          if (sb) await sb.auth.signOut();
+          setUser(null);
+          setProfile(null);
+          setSyncStatus('idle');
+          setAuthReason('Your account has been suspended by an administrator.');
+          setAuthModalOpen(true);
+          return;
+        }
+
+        setProfile(p);
+        touchLastSeen().catch(() => {});
+
         await pushLocalLibraryToCloud(user.id);
         await pullCloudLibraryToLocal(user.id);
         if (active) {
@@ -149,13 +198,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const sb = getSupabaseClient();
     if (sb) await sb.auth.signOut();
     setUser(null);
+    setProfile(null);
     setSyncStatus(isSupabaseConfigured ? 'idle' : 'offline');
   }, []);
+
+  const isAdmin = Boolean(profile && profile.role === 'admin' && profile.status === 'active');
 
   return (
     <AuthContext.Provider
       value={{
         user,
+        profile,
+        isAdmin,
         loading,
         configured: isSupabaseConfigured,
         authModalOpen,
@@ -163,6 +217,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         syncStatus,
         openAuthModal,
         closeAuthModal,
+        refreshProfile,
         signOut,
         syncNow,
         libraryVersion,

@@ -3,11 +3,13 @@
 import React, { useState } from 'react';
 import { getSupabaseClient } from '@/lib/supabase';
 import { useAuth } from './AuthProvider';
-import { X, Mail, Lock, Cloud, CheckCircle2, AlertCircle } from 'lucide-react';
+import { X, Mail, Lock, User, Building2, Cloud, CheckCircle2, AlertCircle } from 'lucide-react';
 
 export const AuthModal: React.FC = () => {
   const { authModalOpen, authReason, closeAuthModal, configured } = useAuth();
   const [mode, setMode] = useState<'signin' | 'signup' | 'magic'>('signin');
+  const [fullName, setFullName] = useState('');
+  const [schoolName, setSchoolName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -36,12 +38,22 @@ export const AuthModal: React.FC = () => {
         if (err) throw err;
         setMessage('Magic sign-in link sent! Check your email inbox.');
       } else if (mode === 'signup') {
-        const { error: err } = await sb.auth.signUp({
+        const { data, error: err } = await sb.auth.signUp({
           email: email.trim(),
           password,
+          options: {
+            data: {
+              full_name: fullName.trim() || email.trim().split('@')[0],
+              school_name: schoolName.trim(),
+            },
+          },
         });
         if (err) throw err;
-        setMessage('Account created! Check your email to confirm (or sign in now).');
+        if (data.session) {
+          closeAuthModal();
+        } else {
+          setMessage('Account created! Check your email to confirm, then sign in.');
+        }
       } else {
         const { error: err } = await sb.auth.signInWithPassword({
           email: email.trim(),
@@ -80,7 +92,7 @@ export const AuthModal: React.FC = () => {
       onClick={closeAuthModal}
     >
       <div
-        className="bg-[#fffefc] rounded-t-2xl sm:rounded-xl border border-[#dcd6ca] shadow-2xl w-full sm:max-w-md overflow-hidden pb-safe"
+        className="bg-[#fffefc] rounded-t-2xl sm:rounded-xl border border-[#dcd6ca] shadow-2xl w-full sm:max-w-md max-h-[92dvh] overflow-y-auto pb-safe"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -88,7 +100,7 @@ export const AuthModal: React.FC = () => {
           <div className="space-y-0.5">
             <div className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#1b365d]">
               <Cloud className="w-3.5 h-3.5" />
-              <span>Optional Cloud Sync</span>
+              <span>Optional Cloud Account</span>
             </div>
             <h2 className="font-display text-xl font-bold text-[#1c1917]">
               {mode === 'signup'
@@ -124,15 +136,11 @@ export const AuthModal: React.FC = () => {
               </div>
               <ol className="list-decimal list-inside space-y-1.5 text-[11.5px] leading-relaxed">
                 <li>
-                  Create a free project at <strong>supabase.com</strong>.
-                </li>
-                <li>
-                  Paste <code>supabase/schema.sql</code> into <strong>SQL Editor → Run</strong>.
+                  Run <code>supabase/schema.sql</code> in Supabase <strong>SQL Editor</strong>.
                 </li>
                 <li>
                   Add <code>NEXT_PUBLIC_SUPABASE_URL</code> and{' '}
-                  <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code> in Vercel Environment Variables (or{' '}
-                  <code>.env.local</code>) and redeploy.
+                  <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code> in Vercel Environment Variables and redeploy.
                 </li>
               </ol>
               <button
@@ -171,6 +179,43 @@ export const AuthModal: React.FC = () => {
               </div>
 
               <form onSubmit={handleSubmit} className="space-y-3">
+                {mode === 'signup' && (
+                  <>
+                    <div>
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#57534e] mb-1">
+                        Full Name
+                      </label>
+                      <div className="relative">
+                        <User className="w-4 h-4 text-[#a8a29e] absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          required
+                          value={fullName}
+                          onChange={(e) => setFullName(e.target.value)}
+                          placeholder="e.g. Gaurav Sharma"
+                          className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-[#d6d0c4] bg-white text-base sm:text-sm focus:outline-none focus:ring-1 focus:ring-[#1b365d]"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#57534e] mb-1">
+                        School / Institute (optional)
+                      </label>
+                      <div className="relative">
+                        <Building2 className="w-4 h-4 text-[#a8a29e] absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={schoolName}
+                          onChange={(e) => setSchoolName(e.target.value)}
+                          placeholder="e.g. RVS Classes"
+                          className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-[#d6d0c4] bg-white text-base sm:text-sm focus:outline-none focus:ring-1 focus:ring-[#1b365d]"
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
+
                 <div>
                   <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#57534e] mb-1">
                     Email
