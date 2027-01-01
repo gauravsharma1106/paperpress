@@ -35,14 +35,13 @@ import {
   X,
   AlertCircle,
   Settings,
-  ShieldOff,
   FolderOpen,
   Copy,
   Check,
 } from 'lucide-react';
 
 export default function AdminPanelPage() {
-  const { user, profile, isAdmin, loading: authLoading, configured, openAuthModal } = useAuth();
+  const { user, isAdmin, loading: authLoading, configured } = useAuth();
 
   const [tab, setTab] = useState<'users' | 'papers' | 'settings'>('users');
   const [stats, setStats] = useState<AdminStats | null>(null);
@@ -276,6 +275,32 @@ export default function AdminPanelPage() {
     }
   };
 
+  // Keep route completely hidden from guests & non-admin users
+  if (authLoading) {
+    return (
+      <div className="min-h-[100dvh] bg-[#f2efe9] flex items-center justify-center p-6 text-sm text-[#78716c]">
+        Loading...
+      </div>
+    );
+  }
+
+  if (!configured || !user || !isAdmin) {
+    return (
+      <div className="min-h-[100dvh] bg-[#f2efe9] text-[#1c1917] flex items-center justify-center p-6">
+        <div className="text-center space-y-3 max-w-sm">
+          <p className="font-display text-5xl font-bold text-[#1c1917] tabular-nums">404</p>
+          <p className="text-sm text-[#57534e]">This page could not be found.</p>
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1b365d] hover:bg-[#142847] text-white text-xs font-semibold"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> Back to PaperPress
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-[100dvh] bg-[#f2efe9] text-[#1c1917] flex flex-col pb-safe">
       {/* Header */}
@@ -334,82 +359,7 @@ export default function AdminPanelPage() {
       </header>
 
       <main className="flex-1 max-w-[1320px] w-full mx-auto px-3 sm:px-6 py-5 space-y-5">
-        {/* Guard states */}
-        {!configured ? (
-          <div className="max-w-lg mx-auto bg-[#fffefc] border border-[#dcd6ca] rounded-xl p-6 space-y-3 text-sm">
-            <div className="flex items-center gap-2 text-[#b44c2a] font-semibold">
-              <AlertCircle className="w-5 h-5" />
-              <span>Supabase is not configured</span>
-            </div>
-            <p className="text-xs text-[#57534e] leading-relaxed">
-              Add <code>NEXT_PUBLIC_SUPABASE_URL</code> and <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code> in Vercel Environment Variables and run <code>supabase/schema.sql</code> in Supabase SQL Editor.
-            </p>
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1b365d] text-white text-xs font-semibold"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" /> Back to PaperPress
-            </Link>
-          </div>
-        ) : authLoading ? (
-          <div className="text-center py-16 text-sm text-[#78716c]">Checking admin session...</div>
-        ) : !user ? (
-          <div className="max-w-md mx-auto bg-[#fffefc] border border-[#dcd6ca] rounded-xl p-6 text-center space-y-4">
-            <div className="w-12 h-12 rounded-full bg-[#eef2f6] text-[#1b365d] flex items-center justify-center mx-auto">
-              <ShieldCheck className="w-6 h-6" />
-            </div>
-            <div className="space-y-1">
-              <h2 className="font-display text-xl font-bold">Admin Sign In Required</h2>
-              <p className="text-xs text-[#57534e]">
-                Sign in with your administrator account to manage registered teachers, roles, and cloud papers.
-              </p>
-            </div>
-            <button
-              onClick={() => openAuthModal('Sign in with your admin account to access the Admin Panel.')}
-              className="w-full py-2.5 rounded-lg bg-[#1b365d] hover:bg-[#142847] text-white text-sm font-semibold"
-            >
-              Sign In
-            </button>
-          </div>
-        ) : !isAdmin ? (
-          <div className="max-w-lg mx-auto bg-[#fffefc] border border-[#dcd6ca] rounded-xl p-6 space-y-4">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-full bg-[#fdf4ee] text-[#b44c2a] flex items-center justify-center flex-shrink-0">
-                <ShieldOff className="w-5 h-5" />
-              </div>
-              <div className="space-y-1">
-                <h2 className="font-display text-xl font-bold">Admin access required</h2>
-                <p className="text-xs text-[#57534e]">
-                  You are signed in as <strong>{user.email}</strong> (role:{' '}
-                  <strong>{profile?.role || 'not found'}</strong>).
-                </p>
-              </div>
-            </div>
-            <div className="p-3 rounded-lg bg-[#f8f5ef] border border-[#e0dbd1] text-xs space-y-2">
-              <p className="text-[#44403c]">
-                If you are the database owner, make sure you ran the updated{' '}
-                <code>supabase/schema.sql</code> in Supabase SQL Editor, or promote your email directly:
-              </p>
-              <pre className="p-2.5 rounded bg-[#1c1917] text-[#f2efe9] text-[11px] overflow-x-auto">
-                {promoteSql}
-              </pre>
-              <button
-                onClick={copySql}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#d6d0c4] bg-white text-[11px] font-medium"
-              >
-                {copiedSql ? <Check className="w-3 h-3 text-[#2d6a4f]" /> : <Copy className="w-3 h-3" />}
-                {copiedSql ? 'Copied!' : 'Copy SQL'}
-              </button>
-            </div>
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1b365d] text-white text-xs font-semibold"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" /> Back to PaperPress
-            </Link>
-          </div>
-        ) : (
-          <>
+        <>
             {/* Alerts */}
             {notice && (
               <div className="px-4 py-2.5 rounded-lg bg-[#edf5f0] border border-[#b7dcc6] text-xs text-[#2d6a4f] flex items-center gap-2">
@@ -906,7 +856,6 @@ export default function AdminPanelPage() {
               </div>
             )}
           </>
-        )}
       </main>
 
       {/* CREATE USER MODAL */}

@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState } from 'react';
-import Link from 'next/link';
 import { PaperMode } from '@/types/exam';
 import {
   RotateCcw,
@@ -14,7 +13,6 @@ import {
   LogIn,
   LogOut,
   RefreshCw,
-  ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from './AuthProvider';
 
@@ -39,7 +37,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenShortcuts,
   onOpenCloudPapers,
 }) => {
-  const { user, profile, isAdmin, openAuthModal, signOut, syncNow, syncStatus } = useAuth();
+  const { user, profile, openAuthModal, signOut, syncNow, syncStatus } = useAuth();
   const [samplesOpen, setSamplesOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -182,17 +180,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
 
-            {isAdmin && (
-              <Link
-                href="/admin"
-                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[#e6c4b5] bg-[#f8ede8] hover:bg-[#f2dfd6] text-xs font-semibold text-[#b44c2a] transition-colors"
-                title="Admin Panel"
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Admin</span>
-              </Link>
-            )}
-
             {onOpenCloudPapers && (
               <button
                 onClick={onOpenCloudPapers}
@@ -248,16 +235,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                             : 'Offline mode (saved locally)'}
                         </p>
                       </div>
-                      {isAdmin && (
-                        <Link
-                          href="/admin"
-                          onClick={() => setAccountOpen(false)}
-                          className="w-full text-left px-3 py-2 hover:bg-[#f8ede8] text-[#b44c2a] font-semibold flex items-center gap-2"
-                        >
-                          <ShieldCheck className="w-3.5 h-3.5" />
-                          Admin Panel
-                        </Link>
-                      )}
                       {onOpenCloudPapers && (
                         <button
                           onClick={() => {
@@ -451,17 +428,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <LogIn className="w-3.5 h-3.5" />
                 Sign In / Sign Up for Cloud Sync
               </button>
-            )}
-
-            {isAdmin && (
-              <Link
-                href="/admin"
-                onClick={() => setMobileMenuOpen(false)}
-                className="w-full text-left px-3 py-2 rounded-md border border-[#e6c4b5] bg-[#f8ede8] text-[#b44c2a] text-xs font-semibold flex items-center gap-2"
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                Admin Panel (Manage Users)
-              </Link>
             )}
 
             {onOpenCloudPapers && (

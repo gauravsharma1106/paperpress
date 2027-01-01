@@ -1,11 +1,14 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { getSupabaseClient } from '@/lib/supabase';
+import { fetchOwnProfile } from '@/lib/admin-api';
 import { useAuth } from './AuthProvider';
 import { X, Mail, Lock, User, Building2, Cloud, CheckCircle2, AlertCircle } from 'lucide-react';
 
 export const AuthModal: React.FC = () => {
+  const router = useRouter();
   const { authModalOpen, authReason, closeAuthModal, configured } = useAuth();
   const [mode, setMode] = useState<'signin' | 'signup' | 'magic'>('signin');
   const [fullName, setFullName] = useState('');
@@ -55,12 +58,23 @@ export const AuthModal: React.FC = () => {
           setMessage('Account created! Check your email to confirm, then sign in.');
         }
       } else {
-        const { error: err } = await sb.auth.signInWithPassword({
+        const { data, error: err } = await sb.auth.signInWithPassword({
           email: email.trim(),
           password,
         });
         if (err) throw err;
         closeAuthModal();
+        if (data.user) {
+          const prof = await fetchOwnProfile(data.user.id);
+          if (prof && prof.status === 'suspended') {
+            await sb.auth.signOut();
+            setError('This account has been suspended.');
+            return;
+          }
+          if (prof && prof.role === 'admin' && prof.status === 'active') {
+            router.push('/admin');
+          }
+        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed.');
