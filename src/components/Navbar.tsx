@@ -9,7 +9,12 @@ import {
   X,
   FileSpreadsheet,
   Keyboard,
+  Cloud,
+  LogIn,
+  LogOut,
+  RefreshCw,
 } from 'lucide-react';
+import { useAuth } from './AuthProvider';
 
 interface NavbarProps {
   currentStep: number;
@@ -19,6 +24,7 @@ interface NavbarProps {
   onReset: () => void;
   onLoadPreset: (presetType: 'science' | 'math' | 'hindi') => void;
   onOpenShortcuts?: () => void;
+  onOpenCloudPapers?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -29,9 +35,14 @@ export const Navbar: React.FC<NavbarProps> = ({
   onReset,
   onLoadPreset,
   onOpenShortcuts,
+  onOpenCloudPapers,
 }) => {
+  const { user, openAuthModal, signOut, syncNow, syncStatus } = useAuth();
   const [samplesOpen, setSamplesOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const userInitial = (user?.email || 'T').charAt(0).toUpperCase();
 
   const steps =
     paperMode === 'omr'
@@ -77,7 +88,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <header
       id="app-navbar"
-      className="sticky top-0 z-50 flex-shrink-0 bg-[#fffefc]/95 backdrop-blur-sm border-b border-[#e0dbd1] print:hidden"
+      className="sticky top-0 z-50 flex-shrink-0 pt-safe bg-[#fffefc]/95 backdrop-blur-sm border-b border-[#e0dbd1] print:hidden"
     >
       <div className="max-w-[1440px] mx-auto px-3 sm:px-6">
         <div className="flex items-center justify-between h-14 gap-3">
@@ -159,13 +170,115 @@ export const Navbar: React.FC<NavbarProps> = ({
           )}
 
           {/* Right utilities */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             {currentStep > 0 && (
               <button
                 onClick={onSwitchMode}
                 className="sm:hidden px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider border border-[#d6d0c4] text-[#44403c]"
               >
                 {paperMode === 'omr' ? 'OMR' : paperMode === 'worksheet' ? 'Space' : 'Normal'}
+              </button>
+            )}
+
+            {onOpenCloudPapers && (
+              <button
+                onClick={onOpenCloudPapers}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[#d6d0c4] bg-[#fffefc] hover:bg-[#e9e4da] text-xs font-medium text-[#1c1917] transition-colors"
+                title="My Cloud Papers (Phone ↔ PC Sync)"
+              >
+                <Cloud
+                  className={`w-3.5 h-3.5 ${
+                    user && syncStatus === 'synced' ? 'text-[#2d6a4f]' : 'text-[#1b365d]'
+                  }`}
+                />
+                <span className="hidden md:inline">Cloud</span>
+              </button>
+            )}
+
+            {/* Frictionless Guest-First Sign In / Account Menu */}
+            {user ? (
+              <div className="relative hidden sm:block">
+                <button
+                  onClick={() => setAccountOpen((o) => !o)}
+                  className="inline-flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-full border border-[#d6d0c4] bg-[#fffefc] hover:bg-[#f2efe9] text-xs font-medium text-[#1c1917] transition-colors"
+                  title={user.email || 'Account'}
+                >
+                  <span className="w-6 h-6 rounded-full bg-[#1b365d] text-white text-[11px] font-bold flex items-center justify-center">
+                    {userInitial}
+                  </span>
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      syncStatus === 'syncing'
+                        ? 'bg-amber-500 animate-pulse'
+                        : syncStatus === 'synced'
+                        ? 'bg-[#2d6a4f]'
+                        : 'bg-[#a8a29e]'
+                    }`}
+                  />
+                </button>
+                {accountOpen && (
+                  <>
+                    <div className="fixed inset-0 z-40" onClick={() => setAccountOpen(false)} />
+                    <div className="absolute right-0 mt-1.5 w-60 bg-[#fffefc] border border-[#d6d0c4] rounded-lg shadow-lg py-1.5 text-xs z-50">
+                      <div className="px-3 py-2 border-b border-[#ece7dd]">
+                        <p className="font-semibold text-[#1c1917] truncate">{user.email}</p>
+                        <p className="text-[10.5px] text-[#78716c]">
+                          {syncStatus === 'syncing'
+                            ? 'Syncing library...'
+                            : syncStatus === 'synced'
+                            ? 'Live cloud sync active'
+                            : 'Offline mode (saved locally)'}
+                        </p>
+                      </div>
+                      {onOpenCloudPapers && (
+                        <button
+                          onClick={() => {
+                            setAccountOpen(false);
+                            onOpenCloudPapers();
+                          }}
+                          className="w-full text-left px-3 py-2 hover:bg-[#f2efe9] text-[#1c1917] flex items-center gap-2"
+                        >
+                          <Cloud className="w-3.5 h-3.5 text-[#1b365d]" />
+                          My Cloud Papers
+                        </button>
+                      )}
+                      <button
+                        onClick={() => {
+                          setAccountOpen(false);
+                          syncNow();
+                        }}
+                        className="w-full text-left px-3 py-2 hover:bg-[#f2efe9] text-[#1c1917] flex items-center gap-2"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 text-[#57534e] ${
+                            syncStatus === 'syncing' ? 'animate-spin' : ''
+                          }`}
+                        />
+                        Sync Now
+                      </button>
+                      <button
+                        onClick={() => {
+                          setAccountOpen(false);
+                          signOut();
+                        }}
+                        className="w-full text-left px-3 py-2 hover:bg-red-50 text-red-700 flex items-center gap-2 border-t border-[#ece7dd] mt-1 pt-2"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        Sign Out
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            ) : (
+              <button
+                onClick={() =>
+                  openAuthModal('Optional: sign in to save papers & sync between phone and PC.')
+                }
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#1b365d] hover:bg-[#142847] text-white text-xs font-semibold transition-colors"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Sign In</span>
               </button>
             )}
 
@@ -238,7 +351,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Tablet & Mobile compact step strip */}
         {currentStep > 0 && (
-          <div className="flex lg:hidden items-center border-t border-[#ece7dd] -mx-3 px-2 overflow-x-auto">
+          <div className="flex lg:hidden items-center border-t border-[#ece7dd] -mx-3 px-2 overflow-x-auto no-scrollbar scroll-touch">
             {steps.map((s) => {
               const isActive = currentStep === s.number;
               return (
@@ -263,6 +376,68 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Mobile menu sheet */}
         {mobileMenuOpen && (
           <div className="sm:hidden py-3 border-t border-[#e0dbd1] space-y-2 bg-[#fffefc]">
+            {/* Auth status / Sign In */}
+            {user ? (
+              <div className="px-3 py-2.5 rounded-lg bg-[#f2efe9] flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#1c1917] truncate">{user.email}</p>
+                  <p className="text-[10.5px] text-[#57534e]">
+                    {syncStatus === 'synced'
+                      ? 'Live cloud sync active'
+                      : syncStatus === 'syncing'
+                      ? 'Syncing...'
+                      : 'Saved locally'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1 flex-shrink-0">
+                  <button
+                    onClick={() => {
+                      syncNow();
+                      setMobileMenuOpen(false);
+                    }}
+                    className="p-1.5 rounded bg-white border border-[#d6d0c4] text-[#1c1917]"
+                    title="Sync Now"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => {
+                      signOut();
+                      setMobileMenuOpen(false);
+                    }}
+                    className="p-1.5 rounded bg-white border border-[#d6d0c4] text-red-700"
+                    title="Sign Out"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  openAuthModal('Optional: sign in to save papers & sync between phone and PC.');
+                }}
+                className="w-full py-2.5 px-3 rounded-lg bg-[#1b365d] text-white text-xs font-semibold flex items-center justify-center gap-2"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                Sign In / Sign Up for Cloud Sync
+              </button>
+            )}
+
+            {onOpenCloudPapers && (
+              <button
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenCloudPapers();
+                }}
+                className="w-full text-left px-3 py-2 rounded-md border border-[#d6d0c4] bg-white text-[#1c1917] text-xs font-semibold flex items-center gap-2"
+              >
+                <Cloud className="w-3.5 h-3.5 text-[#1b365d]" />
+                My Cloud Papers
+              </button>
+            )}
+
             <button
               onClick={() => {
                 setMobileMenuOpen(false);
@@ -297,12 +472,14 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
             {onOpenShortcuts && (
               <button
-                onClick={onOpenShortcuts}
-                className="hidden sm:flex items-center justify-center p-1.5 rounded-md text-[#78716c] hover:text-[#1c1917] hover:bg-[#f2efe9] transition-colors"
-                title="Keyboard shortcuts (?)"
-                aria-label="Keyboard shortcuts"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenShortcuts();
+                }}
+                className="w-full text-left px-3 py-2 rounded-md hover:bg-[#f2efe9] text-[#44403c] text-xs font-medium flex items-center gap-2"
               >
-                <Keyboard className="w-4 h-4" />
+                <Keyboard className="w-3.5 h-3.5" />
+                Keyboard Shortcuts
               </button>
             )}
 

@@ -354,7 +354,7 @@ export const Step2PasteParser: React.FC<Step2PasteParserProps> = ({
       </section>
 
       {/* Mobile bottom bar */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 px-3 py-2.5 bg-[#fffefc] border-t border-[#e0dbd1] z-40 flex items-center justify-between gap-2">
+      <div className="md:hidden fixed bottom-0 left-0 right-0 px-3 pt-2.5 pb-[calc(10px+env(safe-area-inset-bottom))] bg-[#fffefc]/95 backdrop-blur-md border-t border-[#e0dbd1] z-40 flex items-center justify-between gap-2">
         <button
           onClick={onBack}
           className="px-3 py-2 rounded-md border border-[#d6d0c4] text-[#44403c] text-xs font-medium"

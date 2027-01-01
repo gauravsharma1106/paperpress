@@ -28,6 +28,7 @@ import {
   SlidersHorizontal,
   ChevronDown,
   X,
+  Cloud,
 } from 'lucide-react';
 
 interface Step4ExportProps {
@@ -35,6 +36,7 @@ interface Step4ExportProps {
   onImportPaper?: (imported: ExamPaper) => void;
   onBack: () => void;
   onGoToOmr: () => void;
+  onSaveToCloud?: () => void;
 }
 
 export const Step4Export: React.FC<Step4ExportProps> = ({
@@ -42,6 +44,7 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
   onImportPaper,
   onBack,
   onGoToOmr,
+  onSaveToCloud,
 }) => {
   const [activeView, setActiveView] = useState<'paper' | 'answer-key'>('paper');
   const [activeSet, setActiveSet] = useState<'original' | PaperSetCode>('original');
@@ -431,7 +434,7 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
       </div>
 
       {/* FLOATING TRANSLUCENT GLASS CONTROL DOCK (Bottom Center — Instant Live Feedback!) */}
-      <div className="fixed bottom-3 sm:bottom-5 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-20px)] max-w-[920px] flex flex-col items-center gap-2 print:hidden">
+      <div className="fixed bottom-[calc(12px+env(safe-area-inset-bottom))] sm:bottom-5 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-20px)] max-w-[920px] flex flex-col items-center gap-2 print:hidden">
         {/* Expandable Glass Options Popover */}
         {optionsOpen && (
           <div className="w-full max-w-[680px] rounded-2xl bg-[#fffefc]/82 backdrop-blur-xl border border-white/80 shadow-[0_14px_40px_-10px_rgba(28,25,23,0.22)] p-4 text-xs space-y-3">
@@ -538,6 +541,19 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
 
             {/* Secondary exports */}
             <div className="pt-2.5 border-t border-[#d6d0c4]/60 flex flex-wrap items-center gap-2">
+              {onSaveToCloud && (
+                <button
+                  onClick={() => {
+                    setOptionsOpen(false);
+                    onSaveToCloud();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1b365d] hover:bg-[#142847] text-white text-[11px] font-semibold"
+                >
+                  <Cloud className="w-3.5 h-3.5" />
+                  Save to Cloud (Phone ↔ PC)
+                </button>
+              )}
+
               <button
                 onClick={handleDownloadTeacherPack}
                 disabled={isBundling || isExportingPdf}

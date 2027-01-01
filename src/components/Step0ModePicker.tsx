@@ -2,7 +2,8 @@
 
 import React from 'react';
 import { PaperMode } from '@/types/exam';
-import { ArrowRight, RotateCcw, FileCheck2 } from 'lucide-react';
+import { ArrowRight, RotateCcw, FileCheck2, Cloud, CheckCircle2 } from 'lucide-react';
+import { useAuth } from './AuthProvider';
 
 interface Step0ModePickerProps {
   hasSavedDraft: boolean;
@@ -11,6 +12,7 @@ interface Step0ModePickerProps {
   onSelectMode: (mode: PaperMode) => void;
   onResumeDraft: () => void;
   onLoadPreset: (presetType: 'science' | 'math' | 'hindi') => void;
+  onOpenCloudPapers?: () => void;
 }
 
 /** Miniature architectural SVG of a classic typeset exam paper */
@@ -117,7 +119,9 @@ export const Step0ModePicker: React.FC<Step0ModePickerProps> = ({
   onSelectMode,
   onResumeDraft,
   onLoadPreset,
+  onOpenCloudPapers,
 }) => {
+  const { user, openAuthModal, syncStatus } = useAuth();
   const modeLabel =
     savedMode === 'omr' ? 'OMR' : savedMode === 'worksheet' ? 'Write-On' : 'Standard';
 
@@ -279,6 +283,76 @@ export const Step0ModePicker: React.FC<Step0ModePickerProps> = ({
           >
             हिंदी
           </button>
+        </div>
+      </div>
+
+      {/* Frictionless Optional Cloud Sync Strip */}
+      <div className="rounded-xl border border-[#dcd6ca] bg-[#fffefc]/85 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-start sm:items-center gap-2.5">
+          <div
+            className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
+              user ? 'bg-[#edf5f0] text-[#2d6a4f]' : 'bg-[#eef2f6] text-[#1b365d]'
+            }`}
+          >
+            {user ? <CheckCircle2 className="w-4 h-4" /> : <Cloud className="w-4 h-4" />}
+          </div>
+          <div className="text-xs leading-snug">
+            {user ? (
+              <>
+                <span className="font-semibold text-[#1c1917] block">
+                  Cloud Sync active · {user.email}
+                </span>
+                <span className="text-[#57534e]">
+                  {syncStatus === 'synced'
+                    ? 'Papers, templates, and question bank sync in real time between your phone and PC.'
+                    : syncStatus === 'syncing'
+                    ? 'Syncing your library now...'
+                    : 'Working offline — changes will sync when back online.'}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="font-semibold text-[#1c1917] block">
+                  No sign-up needed to create or print papers
+                </span>
+                <span className="text-[#57534e]">
+                  Create as a guest right away. Sign in only if you want to save papers &amp; sync between phone and PC.
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 flex-shrink-0">
+          {user ? (
+            onOpenCloudPapers && (
+              <button
+                onClick={onOpenCloudPapers}
+                className="w-full sm:w-auto px-3.5 py-2 rounded-lg bg-[#1b365d] hover:bg-[#142847] text-white text-xs font-semibold whitespace-nowrap"
+              >
+                Open Cloud Papers
+              </button>
+            )
+          ) : (
+            <>
+              <button
+                onClick={() =>
+                  openAuthModal('Create a free account only when you want cross-device cloud sync.')
+                }
+                className="flex-1 sm:flex-initial px-3.5 py-2 rounded-lg border border-[#1b365d] text-[#1b365d] hover:bg-[#eef2f6] text-xs font-semibold whitespace-nowrap"
+              >
+                Sign In / Sign Up
+              </button>
+              {onOpenCloudPapers && (
+                <button
+                  onClick={onOpenCloudPapers}
+                  className="px-3 py-2 rounded-lg border border-[#d6d0c4] text-[#44403c] hover:bg-[#f2efe9] text-xs font-medium whitespace-nowrap"
+                >
+                  Cloud Papers
+                </button>
+              )}
+            </>
+          )}
         </div>
       </div>
     </div>

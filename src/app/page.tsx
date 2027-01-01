@@ -17,6 +17,9 @@ import { Step3Editor } from '@/components/Step3Editor';
 import { Step4Export } from '@/components/Step4Export';
 import { Step5OmrStudio } from '@/components/Step5OmrStudio';
 import { KeyboardShortcutsModal } from '@/components/KeyboardShortcutsModal';
+import { CloudPapersModal } from '@/components/CloudPapersModal';
+import { useAuth } from '@/components/AuthProvider';
+import { upsertCloudPaper } from '@/lib/cloud-sync';
 
 const STORAGE_KEY = 'paperpress_current_paper_v2';
 const MAX_HISTORY = 30;
@@ -26,6 +29,14 @@ export default function Home() {
   const [paperMode, setPaperMode] = useState<PaperMode>('standard');
   const [hasSavedDraft, setHasSavedDraft] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
+  const [cloudModalOpen, setCloudModalOpen] = useState<boolean>(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const { user, openAuthModal } = useAuth();
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3200);
+  }, []);
 
   const [template, setTemplate] = useState<ExamTemplate>(DEFAULT_TEMPLATE);
   const [rawText, setRawText] = useState<string>(SAMPLE_SCIENCE_RAW_TEXT);
@@ -101,6 +112,19 @@ export default function Home() {
       }
     } catch (e) {
       console.warn('LocalStorage error:', e);
+    }
+
+    // Handle PWA App Shortcut deep links (?mode=standard|worksheet|omr)
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const modeParam = params.get('mode');
+      if (modeParam === 'standard' || modeParam === 'worksheet' || modeParam === 'omr') {
+        setPaperMode(modeParam);
+        setCurrentStep(1);
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    } catch {
+      // ignore
     }
   }, []);
 
@@ -229,6 +253,28 @@ export default function Home() {
     if (imported.mode) setPaperMode(imported.mode);
   };
 
+  const handleOpenCloudPaper = (loaded: ExamPaper, goToPrint?: boolean) => {
+    updatePaperWithHistory(loaded);
+    setTemplate(loaded.template);
+    setPaperMode(loaded.mode || 'standard');
+    setHasSavedDraft(true);
+    setCurrentStep(goToPrint ? 4 : 3);
+    showToast(`Loaded "${loaded.template.examTitle || 'Paper'}" from cloud`);
+  };
+
+  const handleSaveCurrentToCloud = async () => {
+    if (!user) {
+      openAuthModal('Sign in to save this paper to your cloud and print it from any PC.');
+      return;
+    }
+    try {
+      await upsertCloudPaper(user.id, { ...paper, mode: paperMode });
+      showToast('Saved to cloud! Open it on any signed-in phone or PC.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Cloud save failed.');
+    }
+  };
+
   const handleReset = () => {
     if (confirm('Reset the entire paper? Unsaved changes will be cleared.')) {
       setTemplate(DEFAULT_TEMPLATE);
@@ -317,8 +363,8 @@ export default function Home() {
 
   return (
     <div
-      className={`min-h-screen bg-[#f2efe9] flex flex-col ${
-        isSplitView ? 'lg:h-screen lg:overflow-hidden' : ''
+      className={`min-h-[100dvh] bg-[#f2efe9] flex flex-col pb-safe ${
+        isSplitView ? 'lg:h-[100dvh] lg:overflow-hidden' : ''
       }`}
     >
       <Navbar
@@ -329,6 +375,7 @@ export default function Home() {
         onReset={handleReset}
         onLoadPreset={handleLoadPreset}
         onOpenShortcuts={() => setShortcutsOpen(true)}
+        onOpenCloudPapers={() => setCloudModalOpen(true)}
       />
 
       <main
@@ -346,6 +393,7 @@ export default function Home() {
             onSelectMode={handleSelectMode}
             onResumeDraft={handleResumeDraft}
             onLoadPreset={handleLoadPreset}
+            onOpenCloudPapers={() => setCloudModalOpen(true)}
           />
         )}
 
@@ -387,6 +435,7 @@ export default function Home() {
               setPaperMode('omr');
               setCurrentStep(5);
             }}
+            onSaveToCloud={handleSaveCurrentToCloud}
           />
         )}
 
@@ -399,10 +448,23 @@ export default function Home() {
         )}
       </main>
 
+      <CloudPapersModal
+        open={cloudModalOpen}
+        currentPaper={{ ...paper, mode: paperMode }}
+        onClose={() => setCloudModalOpen(false)}
+        onOpenPaper={handleOpenCloudPaper}
+      />
+
       <KeyboardShortcutsModal
         open={shortcutsOpen}
         onClose={() => setShortcutsOpen(false)}
       />
+
+      {toast && (
+        <div className="fixed top-[calc(70px+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[100] px-4 py-2 rounded-full bg-[#1c1917] text-white text-xs font-medium shadow-lg print:hidden">
+          {toast}
+        </div>
+      )}
     </div>
   );
 }

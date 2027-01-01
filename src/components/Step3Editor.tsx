@@ -15,6 +15,8 @@ import { MathRenderer } from './MathRenderer';
 import { QuestionBankModal } from './QuestionBankModal';
 import { SaveToFolderModal } from './SaveToFolderModal';
 import { addQuestionToBank, addQuestionsBatchToBank } from '@/lib/storage';
+import { useAuth } from './AuthProvider';
+import { pushLocalLibraryToCloud } from '@/lib/cloud-sync';
 import { checkPaperHealth } from '@/lib/paper-health';
 import { renumberSections } from '@/lib/set-shuffler';
 import {
@@ -72,6 +74,7 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
   onBack,
 }) => {
   const [mobileTab, setMobileTab] = useState<'cards' | 'preview'>('cards');
+  const { user, openAuthModal } = useAuth();
   const [scaleMode, setScaleMode] = useState<'fit' | number>('fit');
   const [fitScale, setFitScale] = useState<number>(0.65);
   const [showAnswerKeyInPreview, setShowAnswerKeyInPreview] = useState<boolean>(false);
@@ -464,6 +467,7 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
 
   const handleConfirmSaveToFolder = (folderId: string | null, pathLabel: string) => {
     if (!saveFolderTarget) return;
+    let savedAny = false;
     if (saveFolderTarget.singleId && saveFolderTarget.questions.length === 1) {
       const q = saveFolderTarget.questions[0];
       const res = addQuestionToBank(q, {
@@ -476,6 +480,7 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
       if (res.duplicate) {
         showToast(`Duplicate blocked — Q${q.number} already exists in "${res.existingFolderLabel}"`);
       } else {
+        savedAny = true;
         setSavedNoticeId(saveFolderTarget.singleId);
         setTimeout(() => setSavedNoticeId(null), 1600);
         showToast(`Saved Q${q.number} → ${pathLabel}`);
@@ -491,6 +496,7 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
         }
       );
       if (addedCount > 0) {
+        savedAny = true;
         showToast(
           `Saved ${addedCount} question${addedCount > 1 ? 's' : ''} → ${pathLabel}${
             skippedCount > 0 ? ` (${skippedCount} duplicate${skippedCount > 1 ? 's' : ''} skipped)` : ''
@@ -498,6 +504,13 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
         );
       } else {
         showToast(`Blocked: all ${skippedCount} question(s) already exist in Question Bank`);
+      }
+    }
+    if (savedAny) {
+      if (user) {
+        pushLocalLibraryToCloud(user.id).catch(() => {});
+      } else {
+        openAuthModal('Saved to this device! Sign in optionally to back up your Question Bank to the cloud.');
       }
     }
     setSaveFolderTarget(null);

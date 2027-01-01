@@ -7,6 +7,8 @@ import {
   addOrUpdateTemplate,
   deleteSavedTemplate,
 } from '@/lib/storage';
+import { useAuth } from './AuthProvider';
+import { pushLocalLibraryToCloud } from '@/lib/cloud-sync';
 import {
   Plus,
   Trash2,
@@ -28,13 +30,14 @@ export const Step1TemplateBuilder: React.FC<Step1TemplateBuilderProps> = ({
   onChange,
   onNext,
 }) => {
+  const { user, libraryVersion, openAuthModal } = useAuth();
   const [savedTemplates, setSavedTemplates] = useState<ExamTemplate[]>([]);
   const [templateName, setTemplateName] = useState('');
   const [justSaved, setJustSaved] = useState(false);
 
   useEffect(() => {
     setSavedTemplates(loadSavedTemplates());
-  }, []);
+  }, [libraryVersion]);
 
   const handleSaveTemplate = () => {
     const label = templateName.trim() || `${template.institution.name || 'Exam'} — ${template.metadata.maxMarks}M`;
@@ -43,6 +46,11 @@ export const Step1TemplateBuilder: React.FC<Step1TemplateBuilderProps> = ({
     setTemplateName('');
     setJustSaved(true);
     setTimeout(() => setJustSaved(false), 2000);
+    if (user) {
+      pushLocalLibraryToCloud(user.id).catch(() => {});
+    } else {
+      openAuthModal('Saved locally! Sign in optionally to sync this template across your phone & PC.');
+    }
   };
 
   const handleLoadTemplate = (tpl: ExamTemplate) => {
@@ -609,7 +617,7 @@ export const Step1TemplateBuilder: React.FC<Step1TemplateBuilderProps> = ({
       </div>
 
       {/* Mobile bottom action bar */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 px-3 py-2.5 bg-[#fffefc] border-t border-[#e0dbd1] z-40 flex items-center justify-between gap-3">
+      <div className="md:hidden fixed bottom-0 left-0 right-0 px-3 pt-2.5 pb-[calc(10px+env(safe-area-inset-bottom))] bg-[#fffefc]/95 backdrop-blur-md border-t border-[#e0dbd1] z-40 flex items-center justify-between gap-3">
         <span className="text-xs text-[#57534e] truncate">
           {template.metadata.subject || 'Untitled exam'}
         </span>

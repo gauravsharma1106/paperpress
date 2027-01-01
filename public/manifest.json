@@ -1,17 +1,62 @@
 {
+  "id": "/",
   "name": "PaperPress — Exam Paper & OMR Studio",
   "short_name": "PaperPress",
-  "description": "Typeset exam papers, generate printable OMR sheets, and auto-grade scans offline.",
+  "description": "Typeset exam papers, generate printable OMR sheets, sync across phone & PC, and auto-grade scans offline.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#f2efe9",
   "theme_color": "#1b365d",
   "orientation": "any",
+  "categories": ["education", "productivity"],
   "icons": [
     {
-      "src": "/favicon.ico",
-      "sizes": "64x64 32x32 24x24 16x16",
-      "type": "image/x-icon"
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Normal Exam Paper",
+      "short_name": "Normal",
+      "description": "Create a classic exam question paper",
+      "url": "/?mode=standard",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Paper with Answer Space",
+      "short_name": "Write-On",
+      "description": "Create a write-on question paper with ruled lines",
+      "url": "/?mode=worksheet",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "OMR-Based Test",
+      "short_name": "OMR Test",
+      "description": "Create an MCQ paper with printable OMR sheet",
+      "url": "/?mode=omr",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     }
   ]
 }

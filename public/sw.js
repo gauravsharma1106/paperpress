@@ -1,10 +1,24 @@
-const CACHE_NAME = 'paperpress-v1';
+const CACHE_NAME = 'paperpress-v2';
+
+const PRECACHE_URLS = [
+  '/',
+  '/manifest.json',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+  '/icons/apple-touch-icon.png',
+];
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(['/']).catch(() => {});
+      return Promise.all(
+        PRECACHE_URLS.map((url) =>
+          cache.add(url).catch(() => {
+            /* ignore single asset failure during install */
+          })
+        )
+      );
     })
   );
 });
@@ -23,7 +37,28 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-first with cache fallback for offline resilience
+  // Never cache Supabase or API calls
+  if (url.pathname.startsWith('/api/')) return;
+
+  // Navigation requests: network-first, fall back to cached shell '/'
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request)
+        .then((res) => {
+          if (res && res.status === 200) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() =>
+          caches.match(event.request).then((cached) => cached || caches.match('/'))
+        )
+    );
+    return;
+  }
+
+  // Static assets: network-first with cache fallback for offline resilience
   event.respondWith(
     fetch(event.request)
       .then((res) => {
@@ -33,6 +68,6 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(event.request).then((cached) => cached || caches.match('/')))
+      .catch(() => caches.match(event.request))
   );
 });
