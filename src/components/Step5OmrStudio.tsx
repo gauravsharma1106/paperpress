@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { ExamPaper, OmrConfig, OmrScanRecord, PaperSetCode } from '@/types/exam';
 import { OmrSheetPrintable } from './OmrSheetPrintable';
+import { ZoomablePreviewViewport } from './ZoomablePreviewViewport';
 import {
   scanOmrImage,
   gradeOmrResults,
@@ -75,6 +76,8 @@ export const Step5OmrStudio: React.FC<Step5OmrStudioProps> = ({
   );
   const [showKeyOnSheet, setShowKeyOnSheet] = useState(false);
   const [sheetSetCode, setSheetSetCode] = useState<PaperSetCode | undefined>(undefined);
+  const [omrScaleMode, setOmrScaleMode] = useState<'fit' | number>('fit');
+  const [omrFitScale, setOmrFitScale] = useState<number>(0.65);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [showAnalytics, setShowAnalytics] = useState(true);
 
@@ -722,16 +725,60 @@ export const Step5OmrStudio: React.FC<Step5OmrStudioProps> = ({
             </div>
           </div>
 
-          <div className="drafting-desk rounded-lg border border-[#d6d0c4] p-3 sm:p-6 print-reset">
-            <OmrSheetPrintable
-              template={paper.template}
-              config={config}
-              setCode={sheetSetCode}
-              scale="fit"
-              maxFitScale={1}
-              showAnswerKeyOverlay={showKeyOnSheet}
-              containerId="printable-omr-sheet"
-            />
+          <div className="bg-[#fffefc] rounded-lg border border-[#d6d0c4] overflow-hidden print-reset">
+            <div className="px-3 py-1.5 border-b border-[#e0dbd1] bg-[#f8f5ef] flex items-center justify-between gap-2 text-[11px] print:hidden">
+              <span className="text-[#57534e] font-medium truncate">
+                Pinch with 2 fingers or use +/− to zoom
+              </span>
+              <div className="inline-flex items-center border border-[#d6d0c4] rounded bg-white flex-shrink-0">
+                <button
+                  onClick={() =>
+                    setOmrScaleMode((prev) =>
+                      Math.max(0.25, Math.round(((prev === 'fit' ? omrFitScale : prev) - 0.15) * 100) / 100)
+                    )
+                  }
+                  className="px-2 py-0.5 text-[#57534e] hover:text-[#1c1917] font-bold"
+                >
+                  −
+                </button>
+                <button
+                  onClick={() => setOmrScaleMode('fit')}
+                  className="px-2 py-0.5 border-x border-[#e0dbd1] text-[10px] font-semibold tabular-nums text-[#b44c2a] min-w-[38px]"
+                >
+                  {omrScaleMode === 'fit'
+                    ? 'Fit'
+                    : `${Math.round((typeof omrScaleMode === 'number' ? omrScaleMode : omrFitScale) * 100)}%`}
+                </button>
+                <button
+                  onClick={() =>
+                    setOmrScaleMode((prev) =>
+                      Math.min(3, Math.round(((prev === 'fit' ? omrFitScale : prev) + 0.15) * 100) / 100)
+                    )
+                  }
+                  className="px-2 py-0.5 text-[#57534e] hover:text-[#1c1917] font-bold"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+
+            <ZoomablePreviewViewport
+              scaleMode={omrScaleMode}
+              fitScale={omrFitScale}
+              onScaleChange={setOmrScaleMode}
+              className="drafting-desk p-2.5 sm:p-5 h-[68dvh] sm:h-[76dvh] print-reset"
+            >
+              <OmrSheetPrintable
+                template={paper.template}
+                config={config}
+                setCode={sheetSetCode}
+                scale={omrScaleMode}
+                maxFitScale={1}
+                showAnswerKeyOverlay={showKeyOnSheet}
+                onFitScaleChange={setOmrFitScale}
+                containerId="printable-omr-sheet"
+              />
+            </ZoomablePreviewViewport>
           </div>
         </div>
       )}

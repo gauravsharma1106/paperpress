@@ -363,8 +363,8 @@ export default function Home() {
 
   return (
     <div
-      className={`min-h-[100dvh] bg-[#f2efe9] flex flex-col pb-safe ${
-        isSplitView ? 'lg:h-[100dvh] lg:overflow-hidden' : ''
+      className={`bg-[#f2efe9] flex flex-col ${
+        isSplitView ? 'h-[100dvh] overflow-hidden' : 'min-h-[100dvh] pb-safe'
       }`}
     >
       <Navbar
@@ -379,10 +379,10 @@ export default function Home() {
       />
 
       <main
-        className={`flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 print-reset ${
+        className={`flex-1 max-w-[1440px] w-full mx-auto px-2.5 sm:px-6 print-reset ${
           isSplitView
-            ? 'py-3 sm:py-3.5 lg:min-h-0 lg:overflow-hidden flex flex-col'
-            : 'py-4 sm:py-7'
+            ? 'py-2 sm:py-3.5 min-h-0 overflow-hidden flex flex-col'
+            : 'py-3 sm:py-6'
         }`}
       >
         {currentStep === 0 && (

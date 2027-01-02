@@ -6,12 +6,13 @@ interface ZoomablePreviewViewportProps {
   scaleMode: 'fit' | number;
   fitScale: number;
   onScaleChange: (next: 'fit' | number) => void;
+  onInteract?: () => void;
   className?: string;
   children: React.ReactNode;
 }
 
 const MIN_SCALE = 0.25;
-const MAX_SCALE = 2.5;
+const MAX_SCALE = 3;
 const clamp = (v: number) => Math.max(MIN_SCALE, Math.min(MAX_SCALE, v));
 
 /**
@@ -23,11 +24,15 @@ export const ZoomablePreviewViewport: React.FC<ZoomablePreviewViewportProps> = (
   scaleMode,
   fitScale,
   onScaleChange,
+  onInteract,
   className = '',
   children,
 }) => {
   const viewportRef = useRef<HTMLDivElement>(null);
   const scaleRef = useRef<number>(fitScale);
+  const onInteractRef = useRef(onInteract);
+  onInteractRef.current = onInteract;
+
   const pendingAnchorRef = useRef<{
     ratioX: number;
     ratioY: number;
@@ -83,21 +88,22 @@ export const ZoomablePreviewViewport: React.FC<ZoomablePreviewViewportProps> = (
       e.preventDefault();
       e.stopPropagation();
 
-      // Smooth exponential zoom factor tuned for both trackpads and mouse wheels
       const sensitivity = Math.abs(e.deltaY) < 40 ? 0.01 : 0.004;
       const factor = Math.exp(-e.deltaY * sensitivity);
       applyZoomAtPoint(scaleRef.current * factor, e.clientX, e.clientY);
     };
 
-    // Mobile & touchscreen 2-finger pinch zoom
+    // Mobile & touchscreen 2-finger pinch zoom (Android Chrome & iOS Safari)
     let pinchStartDist = 0;
     let pinchStartScale = 1;
+    let gestureStartScale = 1;
 
     const getTouchDist = (t1: Touch, t2: Touch) =>
       Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
 
     const handleTouchStart = (e: TouchEvent) => {
       if (e.touches.length === 2) {
+        onInteractRef.current?.();
         pinchStartDist = getTouchDist(e.touches[0], e.touches[1]);
         pinchStartScale = scaleRef.current;
       }
@@ -120,8 +126,26 @@ export const ZoomablePreviewViewport: React.FC<ZoomablePreviewViewportProps> = (
       }
     };
 
-    // Safari trackpad gesture events
-    const handleGesture = (e: Event) => {
+    // iOS Safari native GestureEvent pinch-zoom inside the preview box
+    const handleGestureStart = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      onInteractRef.current?.();
+      gestureStartScale = scaleRef.current;
+    };
+
+    const handleGestureChange = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const ge = e as Event & { scale?: number; clientX?: number; clientY?: number };
+      if (typeof ge.scale !== 'number') return;
+      const rect = el.getBoundingClientRect();
+      const cx = ge.clientX ?? rect.left + rect.width / 2;
+      const cy = ge.clientY ?? rect.top + rect.height / 2;
+      applyZoomAtPoint(gestureStartScale * ge.scale, cx, cy);
+    };
+
+    const handleGestureEnd = (e: Event) => {
       e.preventDefault();
     };
 
@@ -130,8 +154,9 @@ export const ZoomablePreviewViewport: React.FC<ZoomablePreviewViewportProps> = (
     el.addEventListener('touchmove', handleTouchMove, { passive: false });
     el.addEventListener('touchend', handleTouchEnd, { passive: true });
     el.addEventListener('touchcancel', handleTouchEnd, { passive: true });
-    el.addEventListener('gesturestart', handleGesture, { passive: false });
-    el.addEventListener('gesturechange', handleGesture, { passive: false });
+    el.addEventListener('gesturestart', handleGestureStart, { passive: false });
+    el.addEventListener('gesturechange', handleGestureChange, { passive: false });
+    el.addEventListener('gestureend', handleGestureEnd, { passive: false });
 
     return () => {
       el.removeEventListener('wheel', handleWheel);
@@ -139,8 +164,9 @@ export const ZoomablePreviewViewport: React.FC<ZoomablePreviewViewportProps> = (
       el.removeEventListener('touchmove', handleTouchMove);
       el.removeEventListener('touchend', handleTouchEnd);
       el.removeEventListener('touchcancel', handleTouchEnd);
-      el.removeEventListener('gesturestart', handleGesture);
-      el.removeEventListener('gesturechange', handleGesture);
+      el.removeEventListener('gesturestart', handleGestureStart);
+      el.removeEventListener('gesturechange', handleGestureChange);
+      el.removeEventListener('gestureend', handleGestureEnd);
     };
   }, [onScaleChange]);
 
@@ -148,12 +174,13 @@ export const ZoomablePreviewViewport: React.FC<ZoomablePreviewViewportProps> = (
     <div
       ref={viewportRef}
       data-preview-viewport="true"
+      onPointerDownCapture={() => onInteractRef.current?.()}
       onDoubleClick={(e) => {
         if ((e.target as HTMLElement).closest('button, input, textarea, select')) return;
         onScaleChange(scaleMode === 'fit' ? 1 : 'fit');
       }}
       style={{ touchAction: 'pan-x pan-y' }}
-      className={`overflow-auto overscroll-contain relative ${className}`}
+      className={`overflow-auto overscroll-contain scroll-touch relative ${className}`}
     >
       {children}
     </div>

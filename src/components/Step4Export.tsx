@@ -9,6 +9,7 @@ import {
   TwoUpContentMode,
 } from '@/types/exam';
 import { A4PaperPreview } from './A4PaperPreview';
+import { ZoomablePreviewViewport } from './ZoomablePreviewViewport';
 import { exportToDocx } from '@/lib/docx-export';
 import { downloadExamAsPdf, captureSheetThumbnails } from '@/lib/pdf-export';
 import { generatePaperSet } from '@/lib/set-shuffler';
@@ -29,6 +30,8 @@ import {
   ChevronDown,
   X,
   Cloud,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 
 interface Step4ExportProps {
@@ -74,7 +77,10 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
   const [isBundling, setIsBundling] = useState<boolean>(false);
   const [hasSavedJson, setHasSavedJson] = useState<boolean>(false);
   const [pageCount, setPageCount] = useState<number>(1);
+  const [scaleMode, setScaleMode] = useState<'fit' | number>('fit');
+  const [fitScale, setFitScale] = useState<number>(0.65);
   const importRef = useRef<HTMLInputElement>(null);
+  const activeScale = scaleMode === 'fit' ? fitScale : scaleMode;
 
   const displayedPaper = useMemo(() => {
     const base: ExamPaper =
@@ -316,17 +322,17 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
   };
 
   return (
-    <div className="relative -mx-3 sm:-mx-6 -my-4 sm:-my-7 min-h-[calc(100vh-56px)] drafting-desk pb-36 print-reset">
-      {/* Subtle floating meta badge at top-left so preview dominates immediately */}
-      <div className="sticky top-[68px] z-20 px-4 pt-3 flex items-center justify-between gap-2 pointer-events-none print:hidden">
-        <div className="pointer-events-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#fffefc]/75 backdrop-blur-md border border-[#d6d0c4]/80 shadow-sm text-[11px] text-[#44403c] tabular-nums">
+    <div className="relative -mx-2.5 sm:-mx-6 -my-3 sm:-my-6 min-h-[calc(100dvh-56px)] drafting-desk flex flex-col pb-40 sm:pb-32 print-reset">
+      {/* Subtle floating meta + zoom bar at top */}
+      <div className="sticky top-[56px] lg:top-[56px] z-20 px-3 sm:px-5 pt-2.5 pb-1 flex items-center justify-between gap-2 print:hidden">
+        <div className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 rounded-full bg-[#fffefc]/85 backdrop-blur-md border border-[#d6d0c4]/80 shadow-sm text-[11px] text-[#44403c] tabular-nums truncate">
           <span className="font-semibold text-[#1c1917]">
-            {pageCount} {pageSize} {pageCount === 1 ? 'page' : 'pages'}
+            {pageCount} {pageSize} {pageCount === 1 ? 'p' : 'pp'}
           </span>
           <span className="opacity-40">·</span>
-          <span>{totalQuestions} Q</span>
-          <span className="opacity-40">·</span>
-          <span>{paper.template.metadata.maxMarks}m</span>
+          <span>{totalQuestions}Q</span>
+          <span className="hidden xs:inline opacity-40">·</span>
+          <span className="hidden xs:inline">{paper.template.metadata.maxMarks}m</span>
           {pagesPerSheet === 2 && (
             <>
               <span className="opacity-40">·</span>
@@ -343,11 +349,44 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
           )}
         </div>
 
-        <div className="pointer-events-auto flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 flex-shrink-0">
+          {/* Compact Zoom Pill */}
+          <div className="inline-flex items-center rounded-full bg-[#fffefc]/85 backdrop-blur-md border border-[#d6d0c4]/80 shadow-sm overflow-hidden">
+            <button
+              onClick={() =>
+                setScaleMode((prev) =>
+                  Math.max(0.25, Math.round(((prev === 'fit' ? fitScale : prev) - 0.15) * 100) / 100)
+                )
+              }
+              className="p-1.5 text-[#57534e] hover:text-[#1c1917]"
+              title="Zoom out"
+            >
+              <ZoomOut className="w-3 h-3" />
+            </button>
+            <button
+              onClick={() => setScaleMode('fit')}
+              className="px-1.5 text-[10px] font-semibold tabular-nums text-[#1b365d] border-x border-[#e0dbd1] min-w-[34px]"
+              title="Reset fit"
+            >
+              {scaleMode === 'fit' ? 'Fit' : `${Math.round(activeScale * 100)}%`}
+            </button>
+            <button
+              onClick={() =>
+                setScaleMode((prev) =>
+                  Math.min(3, Math.round(((prev === 'fit' ? fitScale : prev) + 0.15) * 100) / 100)
+                )
+              }
+              className="p-1.5 text-[#57534e] hover:text-[#1c1917]"
+              title="Zoom in"
+            >
+              <ZoomIn className="w-3 h-3" />
+            </button>
+          </div>
+
           {healthIssues.length > 0 && (
             <button
               onClick={() => setOptionsOpen(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#fdf4ee]/90 backdrop-blur-md border border-[#ecc9b5] shadow-sm text-[11px] font-semibold text-[#9e3e1f]"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[#fdf4ee]/90 backdrop-blur-md border border-[#ecc9b5] shadow-sm text-[11px] font-semibold text-[#9e3e1f]"
               title="Pre-print warnings"
             >
               <AlertTriangle className="w-3 h-3" />
@@ -356,21 +395,26 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
           )}
           <button
             onClick={onBack}
-            className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#fffefc]/75 backdrop-blur-md border border-[#d6d0c4]/80 hover:bg-white shadow-sm text-[11px] font-medium text-[#1c1917]"
+            className="hidden sm:inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#fffefc]/85 backdrop-blur-md border border-[#d6d0c4]/80 hover:bg-white shadow-sm text-[11px] font-medium text-[#1c1917]"
           >
             <ArrowLeft className="w-3 h-3" /> Editor
           </button>
           <button
             onClick={onGoToOmr}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#f8ede8]/85 backdrop-blur-md border border-[#e6c4b5] hover:bg-[#f2dfd6] shadow-sm text-[11px] font-semibold text-[#b44c2a]"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#f8ede8]/90 backdrop-blur-md border border-[#e6c4b5] hover:bg-[#f2dfd6] shadow-sm text-[11px] font-semibold text-[#b44c2a]"
           >
             <Grid className="w-3 h-3" /> OMR
           </button>
         </div>
       </div>
 
-      {/* LIVE FULL-BLEED PAPER PREVIEW (Visible immediately with ZERO scrolling!) */}
-      <div className="px-3 sm:px-6 pt-4 print-reset">
+      {/* LIVE FULL-BLEED PINCH-ZOOMABLE PAPER PREVIEW */}
+      <ZoomablePreviewViewport
+        scaleMode={scaleMode}
+        fitScale={fitScale}
+        onScaleChange={setScaleMode}
+        className="w-full flex-1 px-2.5 sm:px-6 pt-3 pb-4 print-reset"
+      >
         {pagesPerSheet === 2 && (
           <div className="flex flex-col items-center gap-6 print:hidden">
             {isBuildingPreview && (
@@ -419,22 +463,23 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
           className={
             pagesPerSheet === 2
               ? 'fixed left-[-99999px] top-0 pointer-events-none opacity-0 print:static print:opacity-100 print:pointer-events-auto'
-              : 'print-reset'
+              : 'w-full print-reset'
           }
         >
           <A4PaperPreview
             paper={displayedPaper}
-            scale="fit"
+            scale={scaleMode}
             maxFitScale={0.96}
             showAnswerKey={activeView === 'answer-key'}
             onPageCountChange={setPageCount}
+            onFitScaleChange={setFitScale}
             exportContainerId="printable-exam-paper"
           />
         </div>
-      </div>
+      </ZoomablePreviewViewport>
 
-      {/* FLOATING TRANSLUCENT GLASS CONTROL DOCK (Bottom Center — Instant Live Feedback!) */}
-      <div className="fixed bottom-[calc(12px+env(safe-area-inset-bottom))] sm:bottom-5 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-20px)] max-w-[920px] flex flex-col items-center gap-2 print:hidden">
+      {/* FLOATING TRANSLUCENT GLASS CONTROL DOCK (Balanced 2-row on mobile, 1-row on desktop!) */}
+      <div className="fixed bottom-[calc(10px+env(safe-area-inset-bottom))] sm:bottom-5 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-20px)] max-w-[920px] flex flex-col items-center gap-2 print:hidden">
         {/* Expandable Glass Options Popover */}
         {optionsOpen && (
           <div className="w-full max-w-[680px] rounded-2xl bg-[#fffefc]/82 backdrop-blur-xl border border-white/80 shadow-[0_14px_40px_-10px_rgba(28,25,23,0.22)] p-4 text-xs space-y-3">
@@ -594,13 +639,13 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
         )}
 
         {/* Primary Translucent Frosted Floating Pill Bar */}
-        <div className="w-full rounded-2xl bg-[#fffefc]/72 backdrop-blur-xl border border-white/80 shadow-[0_10px_34px_-6px_rgba(28,25,23,0.2)] px-2.5 sm:px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-          {/* Left: View + Sheet quick controls */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <div className="inline-flex bg-[#e9e4da]/75 p-0.5 rounded-lg">
+        <div className="w-full rounded-2xl bg-[#fffefc]/82 backdrop-blur-xl border border-white/85 shadow-[0_12px_36px_-8px_rgba(28,25,23,0.24)] p-2.5 sm:px-3 sm:py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          {/* Row 1 (mobile) / Left (desktop): View + Sheet quick controls */}
+          <div className="flex items-center justify-between sm:justify-start gap-1.5 w-full sm:w-auto">
+            <div className="inline-flex bg-[#e9e4da]/85 p-0.5 rounded-lg">
               <button
                 onClick={() => setActiveView('paper')}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                className={`px-2.5 py-1.5 sm:py-1 rounded-md text-[11px] font-semibold transition-colors ${
                   activeView === 'paper' ? 'bg-white text-[#1c1917] shadow-sm' : 'text-[#57534e]'
                 }`}
               >
@@ -608,7 +653,7 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
               </button>
               <button
                 onClick={() => setActiveView('answer-key')}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                className={`px-2.5 py-1.5 sm:py-1 rounded-md text-[11px] font-semibold transition-colors ${
                   activeView === 'answer-key'
                     ? 'bg-white text-[#1c1917] shadow-sm'
                     : 'text-[#57534e]'
@@ -618,10 +663,10 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
               </button>
             </div>
 
-            <div className="inline-flex bg-[#e9e4da]/75 p-0.5 rounded-lg">
+            <div className="inline-flex bg-[#e9e4da]/85 p-0.5 rounded-lg">
               <button
                 onClick={() => handleSetPagesPerSheet(1)}
-                className={`px-2 py-1 rounded-md text-[11px] font-medium ${
+                className={`px-2.5 sm:px-2 py-1.5 sm:py-1 rounded-md text-[11px] font-semibold ${
                   pagesPerSheet === 1 ? 'bg-[#1b365d] text-white' : 'text-[#57534e]'
                 }`}
                 title="1 page per sheet"
@@ -630,7 +675,7 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
               </button>
               <button
                 onClick={() => handleSetPagesPerSheet(2)}
-                className={`px-2 py-1 rounded-md text-[11px] font-medium ${
+                className={`px-2.5 sm:px-2 py-1.5 sm:py-1 rounded-md text-[11px] font-semibold ${
                   pagesPerSheet === 2 ? 'bg-[#1b365d] text-white' : 'text-[#57534e]'
                 }`}
                 title="2 pages per sheet"
@@ -639,7 +684,7 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
               </button>
             </div>
 
-            <div className="hidden sm:inline-flex bg-[#e9e4da]/75 p-0.5 rounded-lg">
+            <div className="hidden sm:inline-flex bg-[#e9e4da]/85 p-0.5 rounded-lg">
               <button
                 onClick={() => setSheetOrientation('portrait')}
                 className={`px-2 py-1 rounded-md text-[11px] font-medium ${
@@ -660,10 +705,10 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
 
             <button
               onClick={() => setOptionsOpen((v) => !v)}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors ${
                 optionsOpen
                   ? 'bg-[#1c1917] border-[#1c1917] text-white'
-                  : 'bg-white/80 border-[#d6d0c4]/80 text-[#1c1917] hover:bg-white'
+                  : 'bg-white/90 border-[#d6d0c4] text-[#1c1917] hover:bg-white'
               }`}
             >
               <SlidersHorizontal className="w-3 h-3" />
@@ -674,8 +719,8 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
             </button>
           </div>
 
-          {/* Right: Primary Exports */}
-          <div className="flex items-center gap-1.5 ml-auto">
+          {/* Row 2 (mobile, equal full-width pair) / Right (desktop): Primary Exports */}
+          <div className="flex items-center gap-2 sm:gap-1.5 w-full sm:w-auto sm:ml-auto">
             <button
               onClick={() => handleDocxExport(activeView === 'answer-key')}
               disabled={isExportingDocx}
@@ -688,7 +733,7 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
             <button
               onClick={() => handleDirectPdfDownload()}
               disabled={isExportingPdf || isBundling}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#d6d0c4]/80 bg-white/90 hover:bg-white text-[#1c1917] text-[11px] font-semibold disabled:opacity-50"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg border border-[#d6d0c4] bg-white hover:bg-[#faf8f4] text-[#1c1917] text-xs sm:text-[11px] font-semibold disabled:opacity-50"
             >
               <FileText className="w-3.5 h-3.5" />
               <span>{isExportingPdf ? 'Saving...' : 'PDF'}</span>
@@ -696,7 +741,7 @@ export const Step4Export: React.FC<Step4ExportProps> = ({
 
             <button
               onClick={handlePrint}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#1b365d] hover:bg-[#142847] text-white text-[11px] font-semibold shadow-sm"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2 sm:py-1.5 rounded-xl sm:rounded-lg bg-[#1b365d] hover:bg-[#142847] text-white text-xs sm:text-[11px] font-semibold shadow-sm"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>Print</span>

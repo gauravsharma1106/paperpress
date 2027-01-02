@@ -61,9 +61,10 @@ export const ScaledSheet: React.FC<ScaledSheetProps> = ({
     const update = () => {
       const styles = window.getComputedStyle(viewport);
       const padX = parseFloat(styles.paddingLeft || '0') + parseFloat(styles.paddingRight || '0');
-      const available = Math.max(220, viewport.clientWidth - padX);
+      const rectW = viewport.getBoundingClientRect().width || viewport.clientWidth || window.innerWidth;
+      const available = Math.max(180, rectW - padX);
       setContainerWidth(available);
-      const fit = Math.min(maxFitScale, Math.max(0.28, (available - 4) / pageWidthPx));
+      const fit = Math.min(maxFitScale, Math.max(0.25, (available - 4) / pageWidthPx));
       onFitScaleChange?.(fit);
     };
 
@@ -79,7 +80,7 @@ export const ScaledSheet: React.FC<ScaledSheetProps> = ({
 
   const computedScale =
     scaleMode === 'fit'
-      ? Math.min(maxFitScale, Math.max(0.28, (containerWidth - 4) / pageWidthPx))
+      ? Math.min(maxFitScale, Math.max(0.25, (containerWidth - 4) / pageWidthPx))
       : scaleMode;
 
   const scaledW = Math.round(pageWidthPx * computedScale);
@@ -839,6 +840,7 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
           ...style,
           position: 'relative',
           zIndex: isSelected ? 40 : undefined,
+          touchAction: 'none',
         }}
         className={`${extraClass} group cursor-move select-none transition-shadow ${
           isSelected
@@ -853,7 +855,8 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
           <div
             onPointerDown={(e) => beginDrag(e, elementId, pageIdx, 'resize')}
             title="Drag to resize width (resizes all selected)"
-            className="print:hidden absolute top-1/2 -right-2.5 -translate-y-1/2 w-2.5 h-8 rounded-full bg-[#1b365d] border-2 border-white shadow cursor-ew-resize"
+            style={{ touchAction: 'none' }}
+            className="print:hidden absolute top-1/2 -right-3 -translate-y-1/2 w-3.5 h-10 rounded-full bg-[#1b365d] border-2 border-white shadow cursor-ew-resize"
           />
         )}
 
@@ -1395,7 +1398,7 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
   return (
     <div
       id={exportContainerId}
-      className="flex flex-col gap-6 w-fit min-w-full mx-auto print-reset"
+      className="flex flex-col items-center gap-6 w-full min-w-0 mx-auto print-reset"
       onClick={(e) => {
         if (!interactive) return;
         if (suppressClearClickRef.current) return;

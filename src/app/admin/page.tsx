@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/components/AuthProvider';
+import { PaperPressLogo } from '@/components/PaperPressLogo';
 import {
   AdminPaperRow,
   AdminStats,
@@ -315,9 +316,7 @@ export default function AdminPanelPage() {
               <span className="hidden sm:inline">Studio</span>
             </Link>
             <div className="flex items-center gap-2 min-w-0">
-              <div className="w-7 h-7 rounded bg-[#b44c2a] text-white flex items-center justify-center flex-shrink-0">
-                <ShieldCheck className="w-4 h-4" />
-              </div>
+              <PaperPressLogo size={28} />
               <div className="leading-tight min-w-0">
                 <h1 className="font-display font-bold text-base sm:text-lg truncate">
                   PaperPress Admin

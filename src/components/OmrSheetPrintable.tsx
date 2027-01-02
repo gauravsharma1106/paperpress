@@ -18,6 +18,7 @@ interface OmrSheetPrintableProps {
   scale?: 'fit' | number;
   maxFitScale?: number;
   showAnswerKeyOverlay?: boolean;
+  onFitScaleChange?: (fitScale: number) => void;
   containerId?: string;
 }
 
@@ -28,6 +29,7 @@ export const OmrSheetPrintable: React.FC<OmrSheetPrintableProps> = ({
   scale = 'fit',
   maxFitScale = 1,
   showAnswerKeyOverlay = false,
+  onFitScaleChange,
   containerId = 'printable-omr-sheet',
 }) => {
   const showRoll = config.showRollNoGrid !== false;
@@ -37,10 +39,11 @@ export const OmrSheetPrintable: React.FC<OmrSheetPrintableProps> = ({
   const activeKey = (setCode && config.setAnswerKeys?.[setCode]) || config.answerKey;
 
   return (
-    <div id={containerId} className="flex flex-col w-fit min-w-full mx-auto print-reset">
+    <div id={containerId} className="flex flex-col items-center w-full min-w-0 mx-auto print-reset">
       <ScaledSheet
         scaleMode={scale}
         maxFitScale={maxFitScale}
+        onFitScaleChange={onFitScaleChange}
         pageLabel={
           showAnswerKeyOverlay
             ? `OMR Master Key${setCode ? ` — Set ${setCode}` : ''}`

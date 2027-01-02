@@ -29,8 +29,6 @@ import {
   Image as ImageIcon,
   ArrowRight,
   X,
-  Edit3,
-  FileText,
   ZoomIn,
   ZoomOut,
   Maximize2,
@@ -73,7 +71,7 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
   onNext,
   onBack,
 }) => {
-  const [mobileTab, setMobileTab] = useState<'cards' | 'preview'>('cards');
+  const [mobilePane, setMobilePane] = useState<'split' | 'preview' | 'editor'>('split');
   const { user, openAuthModal } = useAuth();
   const [scaleMode, setScaleMode] = useState<'fit' | number>('fit');
   const [fitScale, setFitScale] = useState<number>(0.65);
@@ -652,11 +650,11 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
   const answerSpaceStyle = paper.template.styling.answerSpaceStyle || 'lines';
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col gap-2.5 pb-20 lg:pb-0 lg:overflow-hidden">
-      {/* Compact toolbar */}
-      <div className="bg-[#fffefc] rounded-lg border border-[#e0dbd1] px-3 py-2 flex flex-wrap items-center justify-between gap-2 flex-shrink-0">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="font-display text-base sm:text-lg font-bold text-[#1c1917]">
+    <div className="flex-1 min-h-0 flex flex-col gap-1.5 sm:gap-2.5 overflow-hidden">
+      {/* Compact single-row scrollable toolbar on mobile */}
+      <div className="bg-[#fffefc] rounded-lg border border-[#e0dbd1] px-2.5 sm:px-3 py-1.5 sm:py-2 flex items-center justify-between gap-2 flex-shrink-0 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap">
+          <h1 className="hidden sm:block font-display text-base sm:text-lg font-bold text-[#1c1917] whitespace-nowrap">
             Question Editor
           </h1>
           <button
@@ -900,36 +898,93 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
         </div>
       )}
 
-      {/* Mobile Edit / Preview switcher */}
-      <div className="flex lg:hidden bg-[#e6e0d5] p-0.5 rounded-md flex-shrink-0">
-        <button
-          onClick={() => setMobileTab('cards')}
-          className={`flex-1 py-1.5 rounded text-xs font-medium flex items-center justify-center gap-1.5 ${
-            mobileTab === 'cards' ? 'bg-[#fffefc] text-[#1c1917] shadow-sm' : 'text-[#57534e]'
-          }`}
-        >
-          <Edit3 className="w-3.5 h-3.5" />
-          <span>Edit Questions</span>
-        </button>
-        <button
-          onClick={() => setMobileTab('preview')}
-          className={`flex-1 py-1.5 rounded text-xs font-medium flex items-center justify-center gap-1.5 ${
-            mobileTab === 'preview' ? 'bg-[#fffefc] text-[#1c1917] shadow-sm' : 'text-[#57534e]'
-          }`}
-        >
-          <FileText className="w-3.5 h-3.5" />
-          <span>Preview ({pageCount}p)</span>
-        </button>
-      </div>
-
-      {/* Split Workspace — Desktop has two independent panes */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-stretch lg:grid-rows-[minmax(0,1fr)] lg:flex-1 lg:min-h-0 lg:overflow-hidden">
-        {/* LEFT: Independently Scrollable Question Cards */}
+      {/* Unified Live Split Workspace:
+          - Mobile (< lg): TOP live preview + BOTTOM scrollable editor.
+            Touching the preview shrinks the bottom editor down automatically;
+            tapping the shrunk bottom bar expands it right back to half-screen!
+          - Desktop (lg+): Side-by-side independently scrollable panes. */}
+      <div className="flex flex-col-reverse lg:grid lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)] gap-0 lg:gap-5 items-stretch flex-1 min-h-0 overflow-hidden">
+        {/* EDITOR PANE (Bottom on mobile, Left on desktop) */}
         <div
-          className={`lg:col-span-6 space-y-4 min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto overscroll-contain lg:pr-2 lg:pb-12 ${
-            mobileTab === 'preview' ? 'hidden lg:block' : 'block'
+          className={`lg:col-span-6 min-w-0 min-h-0 flex flex-col transition-[height,flex-basis] duration-200 ease-out lg:h-full lg:overflow-hidden ${
+            mobilePane === 'preview'
+              ? 'h-[52px] flex-shrink-0 overflow-hidden pb-safe bg-[#fffefc] border border-[#dcd6ca] rounded-t-xl shadow-[0_-6px_20px_-8px_rgba(28,25,23,0.18)] lg:bg-transparent lg:border-0 lg:rounded-none lg:shadow-none'
+              : mobilePane === 'editor'
+              ? 'h-[72%] flex-shrink-0 bg-[#fffefc] border border-[#dcd6ca] rounded-t-xl shadow-[0_-6px_20px_-8px_rgba(28,25,23,0.15)] lg:bg-transparent lg:border-0 lg:rounded-none lg:shadow-none'
+              : 'h-[52%] flex-shrink-0 bg-[#fffefc] border border-[#dcd6ca] rounded-t-xl shadow-[0_-6px_20px_-8px_rgba(28,25,23,0.15)] lg:bg-transparent lg:border-0 lg:rounded-none lg:shadow-none'
           }`}
         >
+          {/* Mobile Grabber / Toggle Bar (always visible on mobile!) */}
+          <div
+            onClick={() => {
+              if (mobilePane === 'preview') setMobilePane('split');
+            }}
+            className={`lg:hidden flex items-center justify-between gap-2 px-3 flex-shrink-0 border-b border-[#ece7dd] bg-[#f8f5ef] rounded-t-xl ${
+              mobilePane === 'preview' ? 'h-[50px] cursor-pointer active:bg-[#ece7dd]' : 'h-9'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-7 h-1 rounded-full bg-[#c7c0b2] flex-shrink-0" />
+              <span className="text-[11px] font-semibold text-[#1c1917] truncate">
+                {mobilePane === 'preview'
+                  ? `Tap to edit questions (${allQuestions.length}Q)`
+                  : 'Questions'}
+              </span>
+            </div>
+
+            <div
+              className="flex items-center gap-1 flex-shrink-0"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {mobilePane === 'preview' ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setMobilePane('split')}
+                    className="px-2.5 py-1 rounded bg-[#1b365d] text-white text-[10.5px] font-semibold"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onNext}
+                    className="px-2.5 py-1 rounded border border-[#d6d0c4] bg-white text-[#1c1917] text-[10.5px] font-semibold"
+                  >
+                    Export →
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setMobilePane('preview')}
+                    className="px-2 py-0.5 rounded text-[10px] font-medium border border-[#d6d0c4] bg-white text-[#44403c]"
+                  >
+                    Full Preview
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMobilePane((p) => (p === 'editor' ? 'split' : 'editor'))
+                    }
+                    className={`px-2 py-0.5 rounded text-[10px] font-medium border ${
+                      mobilePane === 'editor'
+                        ? 'bg-[#1b365d] border-[#1b365d] text-white'
+                        : 'border-[#d6d0c4] bg-white text-[#44403c]'
+                    }`}
+                  >
+                    {mobilePane === 'editor' ? 'Split' : 'Expand'}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div
+            className={`flex-1 min-h-0 overflow-y-auto overscroll-contain scroll-touch space-y-3 p-2.5 sm:p-3 lg:p-0 lg:pr-2 lg:pb-12 ${
+              mobilePane === 'preview' ? 'hidden lg:block' : 'block'
+            }`}
+          >
           {/* Section tabs */}
           <div className="bg-[#fffefc] rounded-lg border border-[#e0dbd1] p-3">
             <div className="flex items-center justify-between mb-2">
@@ -1456,16 +1511,30 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
                   <Plus className="w-3.5 h-3.5" /> Assertion–Reason
                 </button>
               </div>
+              <div className="lg:hidden flex items-center gap-2 pt-2 pb-safe">
+                <button
+                  onClick={onBack}
+                  className="px-3 py-2 rounded-md border border-[#d6d0c4] bg-white text-[#44403c] text-xs font-medium"
+                >
+                  Back
+                </button>
+                <button
+                  onClick={onNext}
+                  className="flex-1 py-2 rounded-md bg-[#1b365d] text-white text-xs font-semibold flex items-center justify-center gap-1.5"
+                >
+                  <span>Print &amp; Export</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           )}
+          </div>
         </div>
 
-        {/* RIGHT: Fixed Live Auto-Fit + Pinch-Zoomable + Directly Editable Preview */}
+        {/* PREVIEW PANE (Top on mobile, Right on desktop) */}
         <div
           ref={previewContainerRef}
-          className={`lg:col-span-6 min-w-0 lg:h-full lg:min-h-0 lg:flex lg:flex-col ${
-            mobileTab === 'cards' ? 'hidden lg:flex' : 'flex flex-col'
-          }`}
+          className="lg:col-span-6 min-w-0 flex-1 min-h-0 flex flex-col mb-1.5 lg:mb-0 lg:h-full"
         >
           <div className="bg-[#fffefc] rounded-lg border border-[#e0dbd1] overflow-hidden flex flex-col flex-1 min-h-0">
             <div className="px-2.5 sm:px-3 py-2 border-b border-[#e0dbd1] bg-[#f8f5ef] flex flex-wrap items-center justify-between gap-1.5 flex-shrink-0">
@@ -1610,7 +1679,12 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
               scaleMode={scaleMode}
               fitScale={fitScale}
               onScaleChange={setScaleMode}
-              className="drafting-desk p-3 sm:p-4 flex-1 min-h-0 h-[calc(100vh-240px)] lg:h-auto"
+              onInteract={() => {
+                if (typeof window !== 'undefined' && window.innerWidth < 1024 && mobilePane !== 'preview') {
+                  setMobilePane('preview');
+                }
+              }}
+              className="drafting-desk p-2 sm:p-4 flex-1 min-h-0"
             >
               <A4PaperPreview
                 paper={paper}
@@ -1663,23 +1737,6 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
         onClose={() => setSaveFolderTarget(null)}
         onConfirm={handleConfirmSaveToFolder}
       />
-
-      {/* Mobile bottom action bar */}
-      <div className="lg:hidden fixed bottom-0 left-0 right-0 px-3 py-2.5 bg-[#fffefc] border-t border-[#e0dbd1] z-40 flex items-center justify-between gap-2">
-        <button
-          onClick={onBack}
-          className="px-3 py-2 rounded-md border border-[#d6d0c4] text-[#44403c] text-xs font-medium"
-        >
-          Back
-        </button>
-        <button
-          onClick={onNext}
-          className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-md bg-[#1b365d] text-white text-xs font-medium"
-        >
-          <span>Print &amp; Export</span>
-          <ArrowRight className="w-3.5 h-3.5" />
-        </button>
-      </div>
     </div>
   );
 };

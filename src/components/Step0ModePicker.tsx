@@ -126,26 +126,26 @@ export const Step0ModePicker: React.FC<Step0ModePickerProps> = ({
     savedMode === 'omr' ? 'OMR' : savedMode === 'worksheet' ? 'Write-On' : 'Standard';
 
   return (
-    <div className="max-w-6xl mx-auto py-4 sm:py-10 space-y-8">
-      {/* Editorial Intro */}
-      <div className="text-center max-w-2xl mx-auto space-y-3">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#e8e2d7] text-[#44403c] text-[11px] font-semibold uppercase tracking-[0.12em]">
+    <div className="max-w-6xl mx-auto py-1 sm:py-3 space-y-4 sm:space-y-5">
+      {/* Editorial Intro — compact so cards + Start buttons stay above the fold */}
+      <div className="text-center max-w-2xl mx-auto space-y-2">
+        <div className="inline-flex items-center gap-2 px-3 py-0.5 rounded-full bg-[#e8e2d7] text-[#44403c] text-[10.5px] font-semibold uppercase tracking-[0.12em]">
           <span>New Assessment</span>
         </div>
-        <h1 className="font-display text-3xl sm:text-4xl md:text-[42px] font-bold text-[#1c1917] leading-[1.12]">
-          What kind of test paper are you preparing today?
+        <h1 className="font-display text-2xl sm:text-3xl lg:text-[34px] font-bold text-[#1c1917] leading-[1.15]">
+          What kind of test paper are you preparing?
         </h1>
-        <p className="text-sm sm:text-[15px] text-[#57534e] leading-relaxed">
-          Choose a format to tailor your layout, spacing, print setup, and grading tools. You can switch anytime from the header.
+        <p className="text-xs sm:text-sm text-[#57534e] leading-snug">
+          Choose a format to tailor your layout, spacing, print setup, and grading tools.
         </p>
       </div>
 
       {/* 3 Mode Selection Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 sm:gap-4">
         {/* 1. Standard Exam Paper */}
         <button
           onClick={() => onSelectMode('standard')}
-          className="group text-left bg-[#fffefc] rounded-xl border border-[#dcd6ca] hover:border-[#1b365d] p-5 sm:p-6 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-12px_rgba(27,54,93,0.22)] flex flex-col justify-between gap-5"
+          className="group text-left bg-[#fffefc] rounded-xl border border-[#dcd6ca] hover:border-[#1b365d] p-4 sm:p-5 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-12px_rgba(27,54,93,0.22)] flex flex-col justify-between gap-3.5"
         >
           <div className="space-y-4">
             <div className="flex items-start justify-between gap-3">
@@ -177,7 +177,7 @@ export const Step0ModePicker: React.FC<Step0ModePickerProps> = ({
         {/* 2. Write-On Answer Space Paper */}
         <button
           onClick={() => onSelectMode('worksheet')}
-          className="group text-left bg-[#fffefc] rounded-xl border border-[#dcd6ca] hover:border-[#2d6a4f] p-5 sm:p-6 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-12px_rgba(45,106,79,0.22)] flex flex-col justify-between gap-5"
+          className="group text-left bg-[#fffefc] rounded-xl border border-[#dcd6ca] hover:border-[#2d6a4f] p-4 sm:p-5 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-12px_rgba(45,106,79,0.22)] flex flex-col justify-between gap-3.5"
         >
           <div className="space-y-4">
             <div className="flex items-start justify-between gap-3">
@@ -209,7 +209,7 @@ export const Step0ModePicker: React.FC<Step0ModePickerProps> = ({
         {/* 3. OMR-Based Test */}
         <button
           onClick={() => onSelectMode('omr')}
-          className="group text-left bg-[#fffefc] rounded-xl border border-[#dcd6ca] hover:border-[#b44c2a] p-5 sm:p-6 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-12px_rgba(180,76,42,0.22)] flex flex-col justify-between gap-5"
+          className="group text-left bg-[#fffefc] rounded-xl border border-[#dcd6ca] hover:border-[#b44c2a] p-4 sm:p-5 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-12px_rgba(180,76,42,0.22)] flex flex-col justify-between gap-3.5"
         >
           <div className="space-y-4">
             <div className="flex items-start justify-between gap-3">

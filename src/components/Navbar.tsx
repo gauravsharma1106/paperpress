@@ -7,7 +7,6 @@ import {
   ChevronDown,
   Menu,
   X,
-  FileSpreadsheet,
   Keyboard,
   Cloud,
   LogIn,
@@ -15,6 +14,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useAuth } from './AuthProvider';
+import { PaperPressLogo } from './PaperPressLogo';
 
 interface NavbarProps {
   currentStep: number;
@@ -99,9 +99,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               className="flex items-center gap-2 text-left"
               title="Back to mode selection"
             >
-              <div className={`w-7 h-7 rounded ${accentBg} text-white flex items-center justify-center transition-colors`}>
-                <FileSpreadsheet className="w-4 h-4" />
-              </div>
+              <PaperPressLogo size={28} />
               <div className="leading-none">
                 <span className="font-display font-bold text-[16px] text-[#1c1917] block">
                   PaperPress
