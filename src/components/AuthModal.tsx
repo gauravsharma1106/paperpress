@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { getSupabaseClient } from '@/lib/supabase';
 import { fetchOwnProfile } from '@/lib/admin-api';
 import { useAuth } from './AuthProvider';
-import { X, Mail, Lock, User, Building2, Cloud, CheckCircle2, AlertCircle } from 'lucide-react';
+import { X, Mail, Lock, User, Building2, Cloud, CheckCircle2, AlertCircle, Eye, EyeOff } from 'lucide-react';
 
 export const AuthModal: React.FC = () => {
   const router = useRouter();
@@ -15,6 +15,7 @@ export const AuthModal: React.FC = () => {
   const [schoolName, setSchoolName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -255,14 +256,23 @@ export const AuthModal: React.FC = () => {
                     <div className="relative">
                       <Lock className="w-4 h-4 text-[#a8a29e] absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
-                        type="password"
+                        type={showPassword ? 'text' : 'password'}
                         required
                         minLength={6}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="At least 6 characters"
-                        className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-[#d6d0c4] bg-white text-base sm:text-sm focus:outline-none focus:ring-1 focus:ring-[#1b365d]"
+                        className="w-full pl-9 pr-10 py-2.5 rounded-lg border border-[#d6d0c4] bg-white text-base sm:text-sm focus:outline-none focus:ring-1 focus:ring-[#1b365d]"
                       />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded text-[#78716c] hover:text-[#1c1917]"
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        title={showPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
                     </div>
                   </div>
                 )}

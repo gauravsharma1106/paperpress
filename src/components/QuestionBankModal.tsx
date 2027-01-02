@@ -37,7 +37,10 @@ import {
   ChevronDown,
   Pencil,
   Check,
+  Loader2,
 } from 'lucide-react';
+import { useAuth } from './AuthProvider';
+import { pullCloudLibraryToLocal } from '@/lib/cloud-sync';
 
 interface QuestionBankModalProps {
   open: boolean;
@@ -46,7 +49,47 @@ interface QuestionBankModalProps {
   onBuildPaperFromSelection?: (qs: QuestionItem[]) => void;
   onSaveAllCurrent?: () => void;
   currentQuestionCount?: number;
+  insertSelectedLabel?: string;
+  isUploading?: boolean;
 }
+
+const FolderTreeSkeleton: React.FC = () => (
+  <div className="space-y-2 p-2 animate-pulse" aria-label="Loading folders">
+    {[80, 64, 72, 58, 76].map((w, idx) => (
+      <div
+        key={idx}
+        style={{ paddingLeft: `${idx % 2 === 1 ? 18 : 6}px` }}
+        className="flex items-center gap-2 py-1"
+      >
+        <div className="w-3.5 h-3.5 rounded bg-[#e6e0d5] flex-shrink-0" />
+        <div className="h-3 rounded bg-[#e6e0d5]" style={{ width: `${w}%` }} />
+      </div>
+    ))}
+  </div>
+);
+
+const QuestionListSkeleton: React.FC = () => (
+  <div className="space-y-2.5 animate-pulse" aria-label="Loading questions">
+    {[0, 1, 2, 3, 4].map((idx) => (
+      <div
+        key={idx}
+        className="p-3.5 rounded-lg border border-[#e6e0d5] bg-white flex items-start gap-3"
+      >
+        <div className="w-4 h-4 mt-0.5 rounded bg-[#ebe6dc] flex-shrink-0" />
+        <div className="flex-1 space-y-2">
+          <div className="h-3.5 rounded bg-[#ebe6dc] w-[92%]" />
+          <div className="h-3 rounded bg-[#f1ede5] w-[68%]" />
+          <div className="flex items-center gap-2 pt-1">
+            <div className="h-4 w-24 rounded bg-[#f2e8e2]" />
+            <div className="h-4 w-16 rounded bg-[#efeae0]" />
+            <div className="h-4 w-14 rounded bg-[#f1ede5]" />
+          </div>
+        </div>
+        <div className="h-7 w-14 rounded bg-[#ebe6dc] flex-shrink-0" />
+      </div>
+    ))}
+  </div>
+);
 
 export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
   open,
@@ -55,9 +98,15 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
   onBuildPaperFromSelection,
   onSaveAllCurrent,
   currentQuestionCount = 0,
+  insertSelectedLabel = 'Insert Selected into Paper',
+  isUploading = false,
 }) => {
+  const { user, configured } = useAuth();
   const [items, setItems] = useState<SavedQuestionBankItem[]>([]);
   const [folders, setFolders] = useState<QuestionBankFolder[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isImporting, setIsImporting] = useState<boolean>(false);
+  const [loadingMessage, setLoadingMessage] = useState<string>('Loading Question Bank...');
   const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState('');
@@ -90,14 +139,48 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
   };
 
   useEffect(() => {
-    if (open) {
-      refresh();
-      setSelectedIds([]);
-      setAddingUnderId(null);
-      setRenamingId(null);
-      setFolderAction(null);
-    }
-  }, [open]);
+    if (!open) return;
+    let cancelled = false;
+    setSelectedIds([]);
+    setAddingUnderId(null);
+    setRenamingId(null);
+    setFolderAction(null);
+
+    const loadAll = async () => {
+      const localFolders = loadQuestionFolders();
+      const localItems = loadQuestionBank();
+      setFolders(localFolders);
+      setItems(localItems);
+
+      if (user && configured) {
+        setIsLoading(true);
+        setLoadingMessage('Syncing latest questions from cloud...');
+        try {
+          const synced = await pullCloudLibraryToLocal(user.id);
+          if (!cancelled) {
+            setFolders(synced.folders);
+            setItems(synced.bankItems);
+          }
+        } catch {
+          // keep local snapshot silently when offline
+        } finally {
+          if (!cancelled) setIsLoading(false);
+        }
+      } else {
+        // Brief skeleton frame so modal open always feels responsive
+        setIsLoading(true);
+        setLoadingMessage('Loading saved questions...');
+        setTimeout(() => {
+          if (!cancelled) setIsLoading(false);
+        }, 160);
+      }
+    };
+
+    loadAll();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, user, configured]);
 
   useEffect(() => {
     if (!activeFolderId) return;
@@ -270,6 +353,8 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setIsImporting(true);
+    setLoadingMessage('Importing questions & checking duplicates...');
     try {
       const parsed = JSON.parse(await file.text());
       const incomingItems: SavedQuestionBankItem[] = Array.isArray(parsed)
@@ -313,6 +398,8 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
       );
     } catch {
       alert('Invalid Question Bank JSON file.');
+    } finally {
+      setIsImporting(false);
     }
     e.target.value = '';
   };
@@ -467,7 +554,13 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
             <h2 className="font-display text-lg font-bold text-[#1c1917]">
               Question Bank ({items.length})
             </h2>
-            {notice && (
+              {isImporting || isUploading || isLoading ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-[#eef2f6] border border-[#c8d4e3] text-[#1b365d] text-[11px] font-medium">
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  <span>{isUploading ? 'Saving questions...' : loadingMessage}</span>
+                </span>
+              ) : null}
+              {!isLoading && !isImporting && !isUploading && notice && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#edf5f0] border border-[#b7dcc6] text-[#2d6a4f] text-[11px] font-medium">
                 <Check className="w-3 h-3" /> {notice}
               </span>
@@ -640,12 +733,17 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
                 </div>
               )}
 
-              {renderFolderTree(null, 0)}
-
-              {folders.length === 0 && addingUnderId !== 'root' && (
-                <p className="text-[11px] text-[#78716c] px-2 pt-3 leading-snug">
-                  Click <strong>New Folder</strong> above to create Class → Subject → Book → Chapter/Poem folders.
-                </p>
+              {isLoading && folders.length === 0 ? (
+                <FolderTreeSkeleton />
+              ) : (
+                <>
+                  {renderFolderTree(null, 0)}
+                  {folders.length === 0 && addingUnderId !== 'root' && (
+                    <p className="text-[11px] text-[#78716c] px-2 pt-3 leading-snug">
+                      Click <strong>New Folder</strong> above to create Class → Subject → Book → Chapter/Poem folders.
+                    </p>
+                  )}
+                </>
               )}
             </div>
           </aside>
@@ -707,6 +805,23 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
                   <option value="medium">Medium</option>
                   <option value="hard">Hard</option>
                 </select>
+                {filtered.length > 0 && onBuildPaperFromSelection && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const chosen = filtered.map((i) => ({
+                        ...JSON.parse(JSON.stringify(i.question)),
+                        id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                      }));
+                      onBuildPaperFromSelection(chosen);
+                      onClose();
+                    }}
+                    className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-md bg-[#2d6a4f] hover:bg-[#23543e] text-white text-xs font-medium whitespace-nowrap"
+                    title="Load all currently shown questions"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Load All ({filtered.length})
+                  </button>
+                )}
               </div>
 
               {matchingFolders.length > 0 && (
@@ -730,7 +845,19 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
-              {filtered.length === 0 ? (
+              {isLoading || isImporting || isUploading ? (
+                <div className="space-y-3">
+                  <div className="px-3 py-2 rounded-lg bg-[#eef2f6] border border-[#c8d4e3] text-xs text-[#1b365d] flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin flex-shrink-0" />
+                    <span className="font-medium">
+                      {isUploading
+                        ? 'Saving & uploading questions to your Question Bank...'
+                        : loadingMessage}
+                    </span>
+                  </div>
+                  <QuestionListSkeleton />
+                </div>
+              ) : filtered.length === 0 ? (
                 <div className="text-center py-12 text-xs text-[#78716c]">
                   {items.length === 0
                     ? 'Your Question Bank is empty. Duplicates are automatically blocked when saving.'
@@ -825,7 +952,7 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
               onClick={handleInsertSelected}
               className="px-4 py-1.5 rounded-md bg-[#1b365d] hover:bg-[#142847] text-white text-xs font-medium"
             >
-              Insert Selected into Paper
+              {insertSelectedLabel}
             </button>
           </div>
         )}

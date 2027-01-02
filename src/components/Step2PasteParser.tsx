@@ -1,19 +1,43 @@
 'use client';
 
 import React, { useState, useMemo, useRef } from 'react';
-import { ExamSection } from '@/types/exam';
+import { ExamSection, QuestionItem } from '@/types/exam';
 import {
   parsePastedExamText,
   detectDuplicatesInRawText,
   removeDuplicateQuestionsFromRawText,
 } from '@/lib/parser';
 import { extractTextFromDocument } from '@/lib/file-import';
+import { QuestionBankModal } from './QuestionBankModal';
 import {
   SAMPLE_SCIENCE_RAW_TEXT,
   SAMPLE_MATH_RAW_TEXT,
   SAMPLE_HINDI_BILINGUAL_RAW_TEXT,
 } from '@/lib/sample-data';
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Upload, AlertTriangle, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Upload, AlertTriangle, Trash2, BookOpen, Check } from 'lucide-react';
+
+function formatQuestionsForRawEditor(questions: QuestionItem[], startNum: number): string {
+  return questions
+    .map((q, idx) => {
+      const num = startNum + idx;
+      const marksTag = q.marks !== undefined ? ` [${q.marks} ${q.marks === 1 ? 'Mark' : 'Marks'}]` : '';
+      const lines: string[] = [`Q${num}. ${q.text.trim()}${marksTag}`];
+      if (q.options && q.options.length > 0) {
+        for (const opt of q.options) {
+          lines.push(`(${opt.key.toLowerCase()}) ${opt.text.trim()}`);
+        }
+      }
+      if (q.hasChoiceOr && q.orQuestionText?.trim()) {
+        lines.push('OR');
+        lines.push(q.orQuestionText.trim());
+      }
+      if (q.answerHint?.trim()) {
+        lines.push(`Ans: ${q.answerHint.trim()}`);
+      }
+      return lines.join('\n');
+    })
+    .join('\n\n');
+}
 
 interface Step2PasteParserProps {
   onParsed: (sections: ExamSection[], rawText: string) => void;
@@ -31,6 +55,8 @@ export const Step2PasteParser: React.FC<Step2PasteParserProps> = ({
   const [isImporting, setIsImporting] = useState<boolean>(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
+  const [bankOpen, setBankOpen] = useState<boolean>(false);
+  const [bankNotice, setBankNotice] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
@@ -100,6 +126,18 @@ export const Step2PasteParser: React.FC<Step2PasteParserProps> = ({
     }
   };
 
+  const handleInsertFromBank = (questionsToAdd: QuestionItem[]) => {
+    if (questionsToAdd.length === 0) return;
+    const block = formatQuestionsForRawEditor(questionsToAdd, totalQuestions + 1);
+    setRawText((prev) => {
+      const trimmed = prev.trimEnd();
+      return trimmed ? `${trimmed}\n\n${block}` : block;
+    });
+    const msg = `Loaded ${questionsToAdd.length} question${questionsToAdd.length > 1 ? 's' : ''} from Question Bank`;
+    setBankNotice(msg);
+    setTimeout(() => setBankNotice((cur) => (cur === msg ? null : cur)), 3000);
+  };
+
   const rawLines = useMemo(() => rawText.split(/\r?\n/), [rawText]);
 
   return (
@@ -153,7 +191,15 @@ export const Step2PasteParser: React.FC<Step2PasteParserProps> = ({
           <strong className="text-[#1c1917]">Import from existing paper:</strong> Drop a Word (
           <code>.docx</code>), PDF (<code>.pdf</code>), or text (<code>.txt</code>) file here.
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setBankOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#1b365d] bg-[#eef2f6] hover:bg-[#dfe7f0] text-xs font-semibold text-[#1b365d]"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>Load from Question Bank</span>
+          </button>
           <input
             ref={fileInputRef}
             type="file"
@@ -175,6 +221,13 @@ export const Step2PasteParser: React.FC<Step2PasteParserProps> = ({
           </button>
         </div>
       </div>
+
+      {bankNotice && (
+        <div className="px-3.5 py-2 rounded-md bg-[#edf5f0] border border-[#b7dcc6] text-xs text-[#2d6a4f] flex items-center gap-2">
+          <Check className="w-4 h-4 flex-shrink-0" />
+          <span>{bankNotice}</span>
+        </div>
+      )}
 
       {importError && (
         <div className="px-3.5 py-2.5 rounded-md bg-[#fdf4ee] border border-[#ecc9b5] text-xs text-[#9e3e1f] flex items-start gap-2">
@@ -370,6 +423,15 @@ export const Step2PasteParser: React.FC<Step2PasteParserProps> = ({
           <ArrowRight className="w-3.5 h-3.5" />
         </button>
       </div>
+
+      {/* Load saved questions directly into Step 2 raw text */}
+      <QuestionBankModal
+        open={bankOpen}
+        onClose={() => setBankOpen(false)}
+        onInsertQuestion={(q) => handleInsertFromBank([q])}
+        onBuildPaperFromSelection={(qs) => handleInsertFromBank(qs)}
+        insertSelectedLabel="Load Selected into Questions"
+      />
     </div>
   );
 };

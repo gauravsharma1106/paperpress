@@ -72,6 +72,7 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
   onBack,
 }) => {
   const [mobilePane, setMobilePane] = useState<'split' | 'preview' | 'editor'>('split');
+  const [savingToBank, setSavingToBank] = useState<boolean>(false);
   const { user, openAuthModal } = useAuth();
   const [scaleMode, setScaleMode] = useState<'fit' | number>('fit');
   const [fitScale, setFitScale] = useState<number>(0.65);
@@ -463,55 +464,62 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
     });
   };
 
-  const handleConfirmSaveToFolder = (folderId: string | null, pathLabel: string) => {
+  const handleConfirmSaveToFolder = async (folderId: string | null, pathLabel: string) => {
     if (!saveFolderTarget) return;
+    setSavingToBank(true);
     let savedAny = false;
-    if (saveFolderTarget.singleId && saveFolderTarget.questions.length === 1) {
-      const q = saveFolderTarget.questions[0];
-      const res = addQuestionToBank(q, {
-        subject: paper.template.metadata.subject,
-        gradeClass: paper.template.metadata.gradeClass,
-        chapter: q.chapter || pathLabel,
-        difficulty: q.difficulty || 'medium',
-        folderId,
-      });
-      if (res.duplicate) {
-        showToast(`Duplicate blocked — Q${q.number} already exists in "${res.existingFolderLabel}"`);
-      } else {
-        savedAny = true;
-        setSavedNoticeId(saveFolderTarget.singleId);
-        setTimeout(() => setSavedNoticeId(null), 1600);
-        showToast(`Saved Q${q.number} → ${pathLabel}`);
-      }
-    } else {
-      const { addedCount, skippedCount } = addQuestionsBatchToBank(
-        saveFolderTarget.questions,
-        {
+    try {
+      if (saveFolderTarget.singleId && saveFolderTarget.questions.length === 1) {
+        const q = saveFolderTarget.questions[0];
+        const res = addQuestionToBank(q, {
           subject: paper.template.metadata.subject,
           gradeClass: paper.template.metadata.gradeClass,
-          difficulty: 'medium',
+          chapter: q.chapter || pathLabel,
+          difficulty: q.difficulty || 'medium',
           folderId,
+        });
+        if (res.duplicate) {
+          showToast(`Duplicate blocked — Q${q.number} already exists in "${res.existingFolderLabel}"`);
+        } else {
+          savedAny = true;
+          setSavedNoticeId(saveFolderTarget.singleId);
+          setTimeout(() => setSavedNoticeId(null), 1600);
+          showToast(`Saved Q${q.number} → ${pathLabel}`);
         }
-      );
-      if (addedCount > 0) {
-        savedAny = true;
-        showToast(
-          `Saved ${addedCount} question${addedCount > 1 ? 's' : ''} → ${pathLabel}${
-            skippedCount > 0 ? ` (${skippedCount} duplicate${skippedCount > 1 ? 's' : ''} skipped)` : ''
-          }`
+      } else {
+        const { addedCount, skippedCount } = addQuestionsBatchToBank(
+          saveFolderTarget.questions,
+          {
+            subject: paper.template.metadata.subject,
+            gradeClass: paper.template.metadata.gradeClass,
+            difficulty: 'medium',
+            folderId,
+          }
         );
-      } else {
-        showToast(`Blocked: all ${skippedCount} question(s) already exist in Question Bank`);
+        if (addedCount > 0) {
+          savedAny = true;
+          showToast(
+            `Saved ${addedCount} question${addedCount > 1 ? 's' : ''} → ${pathLabel}${
+              skippedCount > 0 ? ` (${skippedCount} duplicate${skippedCount > 1 ? 's' : ''} skipped)` : ''
+            }`
+          );
+        } else {
+          showToast(`Blocked: all ${skippedCount} question(s) already exist in Question Bank`);
+        }
       }
-    }
-    if (savedAny) {
-      if (user) {
-        pushLocalLibraryToCloud(user.id).catch(() => {});
-      } else {
-        openAuthModal('Saved to this device! Sign in optionally to back up your Question Bank to the cloud.');
+
+      if (savedAny) {
+        if (user) {
+          await pushLocalLibraryToCloud(user.id).catch(() => {});
+          showToast(`Synced to cloud → ${pathLabel}`);
+        } else {
+          openAuthModal('Saved to this device! Sign in optionally to back up your Question Bank to the cloud.');
+        }
       }
+    } finally {
+      setSavingToBank(false);
+      setSaveFolderTarget(null);
     }
-    setSaveFolderTarget(null);
   };
 
   const updateQuestion = (secId: string, qId: string, fields: Partial<QuestionItem>) => {
@@ -1722,6 +1730,7 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
         onInsertQuestion={insertQuestionFromBank}
         onSaveAllCurrent={() => handleSaveAllToBank(allQuestions, 'paper')}
         currentQuestionCount={allQuestions.length}
+        isUploading={savingToBank}
       />
 
       {/* Choose Folder Modal when saving single/all questions */}
@@ -1734,7 +1743,10 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
             ? `${paper.template.metadata.gradeClass} / ${paper.template.metadata.subject}`
             : ''
         }
-        onClose={() => setSaveFolderTarget(null)}
+        isSaving={savingToBank}
+        onClose={() => {
+          if (!savingToBank) setSaveFolderTarget(null);
+        }}
         onConfirm={handleConfirmSaveToFolder}
       />
     </div>

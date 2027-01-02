@@ -82,6 +82,8 @@ export async function pushLocalLibraryToCloud(userId: string): Promise<{
   const folders = loadQuestionFolders();
   const bankItems = loadQuestionBank();
 
+  const tasks: Promise<unknown>[] = [];
+
   if (templates.length > 0) {
     const rows = templates.map((t) => ({
       id: t.id,
@@ -90,7 +92,11 @@ export async function pushLocalLibraryToCloud(userId: string): Promise<{
       data: t,
       updated_at: new Date().toISOString(),
     }));
-    await sb.from('paperpress_templates').upsert(rows, { onConflict: 'user_id,id' });
+    tasks.push(
+      Promise.resolve(
+        sb.from('paperpress_templates').upsert(rows, { onConflict: 'user_id,id' })
+      )
+    );
   }
 
   if (folders.length > 0) {
@@ -101,7 +107,11 @@ export async function pushLocalLibraryToCloud(userId: string): Promise<{
       parent_id: f.parentId,
       created_at: f.createdAt || new Date().toISOString(),
     }));
-    await sb.from('paperpress_bank_folders').upsert(rows, { onConflict: 'user_id,id' });
+    tasks.push(
+      Promise.resolve(
+        sb.from('paperpress_bank_folders').upsert(rows, { onConflict: 'user_id,id' })
+      )
+    );
   }
 
   if (bankItems.length > 0) {
@@ -137,11 +147,22 @@ export async function pushLocalLibraryToCloud(userId: string): Promise<{
       });
     }
 
-    if (rows.length > 0) {
-      await sb
-        .from('paperpress_bank_items')
-        .upsert(rows, { onConflict: 'user_id,fingerprint', ignoreDuplicates: true });
+    // Upload bank items in parallel chunks of 50 so large banks stay fast & reliable
+    const CHUNK = 50;
+    for (let idx = 0; idx < rows.length; idx += CHUNK) {
+      const slice = rows.slice(idx, idx + CHUNK);
+      tasks.push(
+        Promise.resolve(
+          sb
+            .from('paperpress_bank_items')
+            .upsert(slice, { onConflict: 'user_id,fingerprint', ignoreDuplicates: true })
+        )
+      );
     }
+  }
+
+  if (tasks.length > 0) {
+    await Promise.all(tasks);
   }
 
   return { templates: templates.length, folders: folders.length, bankItems: bankItems.length };

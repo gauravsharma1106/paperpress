@@ -8,15 +8,16 @@ import {
   ensureFolderPath,
   formatFolderPathLabel,
 } from '@/lib/storage';
-import { X, Folder, FolderPlus, Check, ChevronRight } from 'lucide-react';
+import { X, Folder, FolderPlus, Check, ChevronRight, Loader2 } from 'lucide-react';
 
 interface SaveToFolderModalProps {
   open: boolean;
   title: string;
   count: number;
   defaultPathHint?: string;
+  isSaving?: boolean;
   onClose: () => void;
-  onConfirm: (folderId: string | null, pathLabel: string) => void;
+  onConfirm: (folderId: string | null, pathLabel: string) => void | Promise<void>;
 }
 
 /**
@@ -28,6 +29,7 @@ export const SaveToFolderModal: React.FC<SaveToFolderModalProps> = ({
   title,
   count,
   defaultPathHint = '',
+  isSaving = false,
   onClose,
   onConfirm,
 }) => {
@@ -82,12 +84,12 @@ export const SaveToFolderModal: React.FC<SaveToFolderModalProps> = ({
     setQuickPath('');
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (isSaving) return;
     const label = selectedFolderId
       ? formatFolderPathLabel(selectedFolderId, folders)
       : 'All Questions (Root)';
-    onConfirm(selectedFolderId, label);
-    onClose();
+    await onConfirm(selectedFolderId, label);
   };
 
   return (
@@ -105,7 +107,31 @@ export const SaveToFolderModal: React.FC<SaveToFolderModalProps> = ({
           </button>
         </div>
 
-        <div className="p-4 space-y-3 text-xs">
+        <div className="p-4 space-y-3 text-xs relative">
+          {isSaving ? (
+            <div className="py-4 space-y-3">
+              <div className="px-3 py-2.5 rounded-lg bg-[#eef2f6] border border-[#c8d4e3] text-[#1b365d] flex items-center gap-2.5">
+                <Loader2 className="w-4 h-4 animate-spin flex-shrink-0" />
+                <div>
+                  <p className="font-semibold text-xs">
+                    Saving {count} question{count !== 1 ? 's' : ''} to Question Bank...
+                  </p>
+                  <p className="text-[11px] opacity-80">
+                    Checking duplicates and syncing to cloud. Please wait a moment.
+                  </p>
+                </div>
+              </div>
+              <div className="space-y-2 animate-pulse">
+                {[90, 74, 82].map((w, idx) => (
+                  <div key={idx} className="p-2.5 rounded-md border border-[#ece7dd] bg-white space-y-1.5">
+                    <div className="h-3 rounded bg-[#ebe6dc]" style={{ width: `${w}%` }} />
+                    <div className="h-2.5 rounded bg-[#f3efe7]" style={{ width: `${w - 22}%` }} />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <>
           {/* Quick multi-level path creator */}
           <div className="space-y-1">
             <label className="text-[10px] font-semibold uppercase tracking-wider text-[#78716c] block">
@@ -193,6 +219,8 @@ export const SaveToFolderModal: React.FC<SaveToFolderModalProps> = ({
               <FolderPlus className="w-3.5 h-3.5" /> Add
             </button>
           </div>
+            </>
+          )}
         </div>
 
         <div className="px-4 py-3 border-t border-[#e0dbd1] bg-[#f8f5ef] flex items-center justify-between gap-2">
@@ -208,16 +236,19 @@ export const SaveToFolderModal: React.FC<SaveToFolderModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-3 py-1.5 rounded border border-[#d6d0c4] bg-white text-xs font-medium text-[#44403c]"
+              disabled={isSaving}
+              className="px-3 py-1.5 rounded border border-[#d6d0c4] bg-white text-xs font-medium text-[#44403c] disabled:opacity-40"
             >
               Cancel
             </button>
             <button
               type="button"
               onClick={handleSave}
-              className="px-3.5 py-1.5 rounded bg-[#1b365d] hover:bg-[#142847] text-white text-xs font-medium"
+              disabled={isSaving}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded bg-[#1b365d] hover:bg-[#142847] text-white text-xs font-medium disabled:opacity-60"
             >
-              Save Here
+              {isSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>{isSaving ? 'Saving...' : 'Save Here'}</span>
             </button>
           </div>
         </div>
