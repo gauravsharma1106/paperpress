@@ -3,15 +3,21 @@
 import React, { useMemo, useRef, useState, useEffect, useLayoutEffect } from 'react';
 import { ExamPaper, ExamSection, QuestionItem, ElementOverride } from '@/types/exam';
 import { MathRenderer } from './MathRenderer';
-import {
-  RotateCcw,
-  AlignLeft,
-  AlignCenter,
-  AlignRight,
-  AlignHorizontalJustifyCenter,
-  AlignVerticalJustifyCenter,
-  Rows3,
-} from 'lucide-react';
+
+export interface SelectionInspectorPayload {
+  selectedIds: string[];
+  textAlign?: 'left' | 'center' | 'right';
+  questionMeta?: { sectionId: string; qId: string; answerLines: number };
+  decreaseFont: () => void;
+  increaseFont: () => void;
+  setAlign: (align: 'left' | 'center' | 'right') => void;
+  centerHorizontal: () => void;
+  alignSameLine: () => void;
+  distributeEqualGap: () => void;
+  changeAnswerLines: (delta: number) => void;
+  resetSelected: () => void;
+  clearSelection: () => void;
+}
 
 export const A4_WIDTH_PX = 794;
 export const A4_HEIGHT_PX = 1123;
@@ -173,6 +179,7 @@ interface A4PaperPreviewProps {
   onPageCountChange?: (count: number) => void;
   onFitScaleChange?: (fitScale: number) => void;
   onSelectionChange?: (ids: string[]) => void;
+  onSelectionInspectorChange?: (payload: SelectionInspectorPayload | null) => void;
   exportContainerId?: string;
 }
 
@@ -198,6 +205,7 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
   onPageCountChange,
   onFitScaleChange,
   onSelectionChange,
+  onSelectionInspectorChange,
   exportContainerId = 'printable-exam-paper',
 }) => {
   const { template, sections, layoutOverrides = {} } = paper;
@@ -251,6 +259,83 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
   useEffect(() => {
     onSelectionChange?.(selectedIds);
   }, [selectedIds, onSelectionChange]);
+
+  // Expose full-size unscaled quick toolbar actions to parent (Step3Editor)
+  // so buttons are ALWAYS crisp & tappable on both mobile (0.44x zoom) and desktop!
+  useEffect(() => {
+    if (!onSelectionInspectorChange) return;
+    if (!interactive || selectedIds.length === 0 || !onCommitOverrides) {
+      onSelectionInspectorChange(null);
+      return;
+    }
+
+    const primaryId = selectedIds[0];
+    const primaryOv = effectiveOverrides[primaryId];
+
+    // Determine which page holds primary element
+    const findPrimaryPage = (): number => {
+      for (const [k, el] of Object.entries(elementRefs.current)) {
+        if (k === primaryId && el) {
+          const sheet = el.closest('[data-sheet-page]');
+          const num = sheet ? parseInt(sheet.getAttribute('data-sheet-page') || '1', 10) : 1;
+          return Math.max(0, num - 1);
+        }
+      }
+      return 0;
+    };
+
+    // Find question meta if a single question block is selected (id format: `q_<id>`)
+    let qMeta: SelectionInspectorPayload['questionMeta'];
+    if (selectedIds.length === 1 && onUpdateQuestionAnswerLines) {
+      for (const sec of sections) {
+        const found = sec.questions.find((q) => `q_${q.id}` === primaryId || q.id === primaryId);
+        if (found) {
+          const lines =
+            found.answerLines !== undefined
+              ? found.answerLines
+              : template.styling.answerSpaceEnabled
+              ? template.styling.answerSpaceLines ?? 3
+              : 0;
+          qMeta = { sectionId: sec.id, qId: found.id, answerLines: lines };
+          break;
+        }
+      }
+    }
+
+    onSelectionInspectorChange({
+      selectedIds,
+      textAlign: primaryOv?.textAlign,
+      questionMeta: qMeta,
+      decreaseFont: () =>
+        applyToSelected((cur) => ({
+          ...cur,
+          fontSizeScale: Math.max(0.7, Math.round(((cur.fontSizeScale || 1) - 0.1) * 10) / 10),
+        })),
+      increaseFont: () =>
+        applyToSelected((cur) => ({
+          ...cur,
+          fontSizeScale: Math.min(1.6, Math.round(((cur.fontSizeScale || 1) + 0.1) * 10) / 10),
+        })),
+      setAlign: (align) => applyToSelected((cur) => ({ ...cur, textAlign: align })),
+      centerHorizontal: () => centerSelectedHorizontally(findPrimaryPage()),
+      alignSameLine: () => alignSelectedSameLine(findPrimaryPage()),
+      distributeEqualGap: () => distributeSelectedEqualGap(findPrimaryPage()),
+      changeAnswerLines: (delta) => {
+        if (!qMeta || !onUpdateQuestionAnswerLines) return;
+        onUpdateQuestionAnswerLines(
+          qMeta.sectionId,
+          qMeta.qId,
+          Math.max(0, Math.min(14, qMeta.answerLines + delta))
+        );
+      },
+      resetSelected: () => applyToSelected(() => null),
+      clearSelection: () => {
+        setSelectedIds([]);
+        setEditingTextKey(null);
+      },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [interactive, selectedIds, effectiveOverrides, sections, template.styling.answerSpaceEnabled, template.styling.answerSpaceLines, onSelectionInspectorChange]);
 
   // Arrow-key nudging, Escape, Ctrl+A, Ctrl+0 for selected elements in Move / Edit mode!
   useEffect(() => {
@@ -814,9 +899,8 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
     questionMeta?: { sectionId: string; q: QuestionItem },
     extraClass = ''
   ) => {
+    void questionMeta;
     const isSelected = interactive && selectedIds.includes(elementId);
-    const isPrimary = interactive && selectedIds[0] === elementId;
-    const ov = effectiveOverrides[elementId];
     const style = getOverrideStyle(elementId);
 
     if (!interactive) {
@@ -858,146 +942,6 @@ export const A4PaperPreview: React.FC<A4PaperPreviewProps> = ({
             style={{ touchAction: 'none' }}
             className="print:hidden absolute top-1/2 -right-3 -translate-y-1/2 w-3.5 h-10 rounded-full bg-[#1b365d] border-2 border-white shadow cursor-ew-resize"
           />
-        )}
-
-        {/* Primary selection floating micro-inspector */}
-        {isPrimary && onCommitOverrides && (
-          <div
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => e.stopPropagation()}
-            className="print:hidden absolute -top-10 left-0 flex items-center gap-0.5 px-1.5 py-1 rounded-md bg-[#1c1917] text-white text-[10px] shadow-xl whitespace-nowrap z-50"
-          >
-            {selectedIds.length > 1 && (
-              <span className="px-1.5 py-0.5 mr-0.5 rounded bg-[#b44c2a] font-bold">
-                {selectedIds.length} sel
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() =>
-                applyToSelected((cur) => ({
-                  ...cur,
-                  fontSizeScale: Math.max(0.7, Math.round(((cur.fontSizeScale || 1) - 0.1) * 10) / 10),
-                }))
-              }
-              className="px-1.5 py-0.5 rounded hover:bg-white/15 font-semibold"
-              title="Decrease font size"
-            >
-              A−
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                applyToSelected((cur) => ({
-                  ...cur,
-                  fontSizeScale: Math.min(1.6, Math.round(((cur.fontSizeScale || 1) + 0.1) * 10) / 10),
-                }))
-              }
-              className="px-1.5 py-0.5 rounded hover:bg-white/15 font-semibold"
-              title="Increase font size"
-            >
-              A+
-            </button>
-            <span className="w-px h-3 bg-white/20 mx-0.5" />
-            <button
-              type="button"
-              onClick={() => applyToSelected((cur) => ({ ...cur, textAlign: 'left' }))}
-              className={`p-0.5 rounded hover:bg-white/15 ${ov?.textAlign === 'left' ? 'bg-white/20' : ''}`}
-              title="Align left"
-            >
-              <AlignLeft className="w-3 h-3" />
-            </button>
-            <button
-              type="button"
-              onClick={() => applyToSelected((cur) => ({ ...cur, textAlign: 'center' }))}
-              className={`p-0.5 rounded hover:bg-white/15 ${ov?.textAlign === 'center' ? 'bg-white/20' : ''}`}
-              title="Align center"
-            >
-              <AlignCenter className="w-3 h-3" />
-            </button>
-            <button
-              type="button"
-              onClick={() => applyToSelected((cur) => ({ ...cur, textAlign: 'right' }))}
-              className={`p-0.5 rounded hover:bg-white/15 ${ov?.textAlign === 'right' ? 'bg-white/20' : ''}`}
-              title="Align right"
-            >
-              <AlignRight className="w-3 h-3" />
-            </button>
-            <span className="w-px h-3 bg-white/20 mx-0.5" />
-            <button
-              type="button"
-              onClick={() => centerSelectedHorizontally(pageIdx)}
-              className="p-0.5 rounded hover:bg-white/15"
-              title="Center horizontally on page"
-            >
-              <AlignHorizontalJustifyCenter className="w-3 h-3" />
-            </button>
-            {selectedIds.length >= 2 && (
-              <button
-                type="button"
-                onClick={() => alignSelectedSameLine(pageIdx)}
-                className="p-0.5 rounded hover:bg-white/15"
-                title="Align selected onto the same horizontal line"
-              >
-                <AlignVerticalJustifyCenter className="w-3 h-3" />
-              </button>
-            )}
-            {selectedIds.length >= 3 && (
-              <button
-                type="button"
-                onClick={() => distributeSelectedEqualGap(pageIdx)}
-                className="p-0.5 rounded hover:bg-white/15"
-                title="Distribute equal vertical spacing between selected"
-              >
-                <Rows3 className="w-3 h-3" />
-              </button>
-            )}
-            {questionMeta && onUpdateQuestionAnswerLines && selectedIds.length === 1 && (
-              <>
-                <span className="w-px h-3 bg-white/20 mx-0.5" />
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateQuestionAnswerLines(
-                      questionMeta.sectionId,
-                      questionMeta.q.id,
-                      Math.max(0, getCurrentAnswerLines(questionMeta.q) - 1)
-                    )
-                  }
-                  className="px-1 py-0.5 rounded hover:bg-white/15"
-                  title="Fewer answer lines for this question"
-                >
-                  L−
-                </button>
-                <span className="text-[9px] text-white/75 tabular-nums">
-                  {getCurrentAnswerLines(questionMeta.q)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateQuestionAnswerLines(
-                      questionMeta.sectionId,
-                      questionMeta.q.id,
-                      Math.min(14, getCurrentAnswerLines(questionMeta.q) + 1)
-                    )
-                  }
-                  className="px-1 py-0.5 rounded hover:bg-white/15"
-                  title="More answer lines for this question"
-                >
-                  L+
-                </button>
-              </>
-            )}
-            <span className="w-px h-3 bg-white/20 mx-0.5" />
-            <button
-              type="button"
-              onClick={() => applyToSelected(() => null)}
-              className="p-0.5 rounded hover:bg-red-500/80"
-              title="Reset selected"
-            >
-              <RotateCcw className="w-3 h-3" />
-            </button>
-          </div>
         )}
       </div>
     );

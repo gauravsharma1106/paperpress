@@ -12,6 +12,7 @@ import {
   LogIn,
   LogOut,
   RefreshCw,
+  Home,
 } from 'lucide-react';
 import { useAuth } from './AuthProvider';
 import { PaperPressLogo } from './PaperPressLogo';
@@ -90,8 +91,13 @@ export const Navbar: React.FC<NavbarProps> = ({
       id="app-navbar"
       className="sticky top-0 z-50 flex-shrink-0 pt-safe bg-[#fffefc]/95 backdrop-blur-sm border-b border-[#e0dbd1] print:hidden"
     >
-      <div className="max-w-[1440px] mx-auto px-3 sm:px-6">
-        <div className="flex items-center justify-between h-14 gap-3">
+      <div className="max-w-[1440px] mx-auto px-2 sm:px-6">
+        {/* Desktop & Step 0 full header (HIDDEN on mobile while editing Steps 1–5 so preview gets max screen!) */}
+        <div
+          className={`items-center justify-between h-14 gap-3 ${
+            currentStep > 0 ? 'hidden lg:flex' : 'flex'
+          }`}
+        >
           {/* Brand mark + mode pill */}
           <div className="flex items-center gap-2.5 flex-shrink-0">
             <button
@@ -352,27 +358,61 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         </div>
 
-        {/* Tablet & Mobile compact step strip */}
+        {/* Mobile ultra-slim single-row Step Strip while creating a paper (no branding bar eating vertical space!) */}
         {currentStep > 0 && (
-          <div className="flex lg:hidden items-center border-t border-[#ece7dd] -mx-3 px-2 overflow-x-auto no-scrollbar scroll-touch">
-            {steps.map((s) => {
-              const isActive = currentStep === s.number;
-              return (
-                <button
-                  key={s.number}
-                  onClick={() => onSelectStep(s.number)}
-                  className={`relative flex-1 min-w-[66px] py-2.5 px-2 text-center text-[11px] whitespace-nowrap transition-colors ${
-                    isActive ? `${accentText} font-semibold` : 'text-[#78716c] font-medium'
+          <div className="flex lg:hidden items-center h-10 gap-1">
+            <button
+              onClick={onSwitchMode}
+              className="p-1.5 rounded text-[#57534e] hover:text-[#1c1917] flex-shrink-0"
+              title="Back to start"
+              aria-label="Home"
+            >
+              <Home className="w-4 h-4" />
+            </button>
+
+            <div className="flex-1 min-w-0 flex items-center h-full overflow-x-auto no-scrollbar scroll-touch">
+              {steps.map((s) => {
+                const isActive = currentStep === s.number;
+                return (
+                  <button
+                    key={s.number}
+                    onClick={() => onSelectStep(s.number)}
+                    className={`relative flex-1 min-w-[58px] h-full px-1.5 flex items-center justify-center text-[11px] whitespace-nowrap transition-colors ${
+                      isActive ? `${accentText} font-bold` : 'text-[#78716c] font-medium'
+                    }`}
+                  >
+                    <span className="tabular-nums mr-0.5 opacity-60">{s.number}.</span>
+                    {s.short}
+                    {isActive && (
+                      <span className={`absolute bottom-0 left-1.5 right-1.5 h-[2px] ${accentBg}`} />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {onOpenCloudPapers && (
+              <button
+                onClick={onOpenCloudPapers}
+                className="p-1.5 rounded text-[#1b365d] flex-shrink-0"
+                title="Cloud Papers"
+                aria-label="Cloud Papers"
+              >
+                <Cloud
+                  className={`w-4 h-4 ${
+                    user && syncStatus === 'synced' ? 'text-[#2d6a4f]' : 'text-[#1b365d]'
                   }`}
-                >
-                  <span className="tabular-nums mr-1 opacity-60">{s.number}.</span>
-                  {s.short}
-                  {isActive && (
-                    <span className={`absolute bottom-0 left-2 right-2 h-[2px] ${accentBg}`} />
-                  )}
-                </button>
-              );
-            })}
+                />
+              </button>
+            )}
+
+            <button
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              className="p-1.5 rounded text-[#57534e] flex-shrink-0"
+              aria-label="Menu"
+            >
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
           </div>
         )}
 

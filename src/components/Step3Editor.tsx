@@ -9,7 +9,7 @@ import {
   ElementOverride,
   AnswerSpaceStyle,
 } from '@/types/exam';
-import { A4PaperPreview, InlineTextPatch } from './A4PaperPreview';
+import { A4PaperPreview, InlineTextPatch, SelectionInspectorPayload } from './A4PaperPreview';
 import { ZoomablePreviewViewport } from './ZoomablePreviewViewport';
 import { MathRenderer } from './MathRenderer';
 import { QuestionBankModal } from './QuestionBankModal';
@@ -48,6 +48,11 @@ import {
   SlidersHorizontal,
   PenLine,
   MousePointerClick,
+  AlignCenter,
+  AlignRight,
+  AlignHorizontalJustifyCenter,
+  AlignVerticalJustifyCenter,
+  Rows3,
 } from 'lucide-react';
 
 interface Step3EditorProps {
@@ -80,6 +85,7 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
   const [interactiveEdit, setInteractiveEdit] = useState<boolean>(false);
   const [multiSelectMode, setMultiSelectMode] = useState<boolean>(false);
   const [selectedLayoutCount, setSelectedLayoutCount] = useState<number>(0);
+  const [selectionInspector, setSelectionInspector] = useState<SelectionInspectorPayload | null>(null);
   const [controlsDrawerOpen, setControlsDrawerOpen] = useState<boolean>(false);
   const [activeSectionId, setActiveSectionId] = useState<string>(paper.sections[0]?.id || '');
   const [pageCount, setPageCount] = useState<number>(1);
@@ -916,10 +922,10 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
         <div
           className={`lg:col-span-6 min-w-0 min-h-0 flex flex-col transition-[height,flex-basis] duration-200 ease-out lg:h-full lg:overflow-hidden ${
             mobilePane === 'preview'
-              ? 'h-[52px] flex-shrink-0 overflow-hidden pb-safe bg-[#fffefc] border border-[#dcd6ca] rounded-t-xl shadow-[0_-6px_20px_-8px_rgba(28,25,23,0.18)] lg:bg-transparent lg:border-0 lg:rounded-none lg:shadow-none'
+              ? 'h-[50px] flex-shrink-0 overflow-hidden pb-safe bg-[#fffefc] border border-[#dcd6ca] rounded-t-xl shadow-[0_-6px_20px_-8px_rgba(28,25,23,0.18)] lg:bg-transparent lg:border-0 lg:rounded-none lg:shadow-none'
               : mobilePane === 'editor'
               ? 'h-[72%] flex-shrink-0 bg-[#fffefc] border border-[#dcd6ca] rounded-t-xl shadow-[0_-6px_20px_-8px_rgba(28,25,23,0.15)] lg:bg-transparent lg:border-0 lg:rounded-none lg:shadow-none'
-              : 'h-[52%] flex-shrink-0 bg-[#fffefc] border border-[#dcd6ca] rounded-t-xl shadow-[0_-6px_20px_-8px_rgba(28,25,23,0.15)] lg:bg-transparent lg:border-0 lg:rounded-none lg:shadow-none'
+              : 'h-[46%] flex-shrink-0 bg-[#fffefc] border border-[#dcd6ca] rounded-t-xl shadow-[0_-6px_20px_-8px_rgba(28,25,23,0.15)] lg:bg-transparent lg:border-0 lg:rounded-none lg:shadow-none'
           }`}
         >
           {/* Mobile Grabber / Toggle Bar (always visible on mobile!) */}
@@ -1545,8 +1551,8 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
           className="lg:col-span-6 min-w-0 flex-1 min-h-0 flex flex-col mb-1.5 lg:mb-0 lg:h-full"
         >
           <div className="bg-[#fffefc] rounded-lg border border-[#e0dbd1] overflow-hidden flex flex-col flex-1 min-h-0">
-            <div className="px-2.5 sm:px-3 py-2 border-b border-[#e0dbd1] bg-[#f8f5ef] flex flex-wrap items-center justify-between gap-1.5 flex-shrink-0">
-              <div className="flex flex-wrap items-center gap-1.5">
+            <div className="px-2 sm:px-3 py-1.5 sm:py-2 border-b border-[#e0dbd1] bg-[#f8f5ef] flex items-center justify-between gap-1.5 flex-shrink-0 overflow-x-auto no-scrollbar">
+              <div className="flex items-center gap-1.5 flex-nowrap">
                 <button
                   onClick={() => {
                     setInteractiveEdit((v) => !v);
@@ -1683,6 +1689,149 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
               </div>
             </div>
 
+            {/* FULL-SIZE UNSCALED QUICK SELECTION TOOLBAR (Crisp & tappable on BOTH phones & desktop!) */}
+            {interactiveEdit && selectionInspector && selectionInspector.selectedIds.length > 0 && (
+              <div className="px-2 sm:px-3 py-2 bg-[#1c1917] text-white border-b border-[#2f2b28] flex items-center gap-1 overflow-x-auto no-scrollbar flex-shrink-0 shadow-md">
+                {selectionInspector.selectedIds.length > 1 && (
+                  <span className="px-2 py-1 rounded bg-[#b44c2a] text-[11px] font-bold whitespace-nowrap flex-shrink-0">
+                    {selectionInspector.selectedIds.length} sel
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={selectionInspector.decreaseFont}
+                  className="min-h-[34px] sm:min-h-[30px] px-2.5 rounded-md bg-white/10 hover:bg-white/20 text-xs font-bold flex-shrink-0"
+                  title="Decrease font size"
+                >
+                  A−
+                </button>
+                <button
+                  type="button"
+                  onClick={selectionInspector.increaseFont}
+                  className="min-h-[34px] sm:min-h-[30px] px-2.5 rounded-md bg-white/10 hover:bg-white/20 text-xs font-bold flex-shrink-0"
+                  title="Increase font size"
+                >
+                  A+
+                </button>
+
+                <span className="w-px h-5 bg-white/20 mx-0.5 flex-shrink-0" />
+
+                <button
+                  type="button"
+                  onClick={() => selectionInspector.setAlign('left')}
+                  className={`min-h-[34px] sm:min-h-[30px] px-2 rounded-md hover:bg-white/20 flex-shrink-0 ${
+                    selectionInspector.textAlign === 'left' ? 'bg-[#1b365d] ring-1 ring-white/40' : 'bg-white/10'
+                  }`}
+                  title="Align left"
+                >
+                  <AlignLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectionInspector.setAlign('center')}
+                  className={`min-h-[34px] sm:min-h-[30px] px-2 rounded-md hover:bg-white/20 flex-shrink-0 ${
+                    selectionInspector.textAlign === 'center' ? 'bg-[#1b365d] ring-1 ring-white/40' : 'bg-white/10'
+                  }`}
+                  title="Align center"
+                >
+                  <AlignCenter className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectionInspector.setAlign('right')}
+                  className={`min-h-[34px] sm:min-h-[30px] px-2 rounded-md hover:bg-white/20 flex-shrink-0 ${
+                    selectionInspector.textAlign === 'right' ? 'bg-[#1b365d] ring-1 ring-white/40' : 'bg-white/10'
+                  }`}
+                  title="Align right"
+                >
+                  <AlignRight className="w-4 h-4" />
+                </button>
+
+                <span className="w-px h-5 bg-white/20 mx-0.5 flex-shrink-0" />
+
+                <button
+                  type="button"
+                  onClick={selectionInspector.centerHorizontal}
+                  className="min-h-[34px] sm:min-h-[30px] px-2 rounded-md bg-white/10 hover:bg-white/20 flex-shrink-0 inline-flex items-center gap-1 text-[11px] font-medium"
+                  title="Center horizontally on page"
+                >
+                  <AlignHorizontalJustifyCenter className="w-4 h-4" />
+                  <span className="hidden sm:inline">Center</span>
+                </button>
+
+                {selectionInspector.selectedIds.length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={selectionInspector.alignSameLine}
+                    className="min-h-[34px] sm:min-h-[30px] px-2 rounded-md bg-white/10 hover:bg-white/20 flex-shrink-0 inline-flex items-center gap-1 text-[11px] font-medium"
+                    title="Align onto same horizontal line"
+                  >
+                    <AlignVerticalJustifyCenter className="w-4 h-4" />
+                    <span className="hidden sm:inline">Line</span>
+                  </button>
+                )}
+
+                {selectionInspector.selectedIds.length >= 3 && (
+                  <button
+                    type="button"
+                    onClick={selectionInspector.distributeEqualGap}
+                    className="min-h-[34px] sm:min-h-[30px] px-2 rounded-md bg-white/10 hover:bg-white/20 flex-shrink-0 inline-flex items-center gap-1 text-[11px] font-medium"
+                    title="Equal vertical spacing"
+                  >
+                    <Rows3 className="w-4 h-4" />
+                    <span className="hidden sm:inline">Gap</span>
+                  </button>
+                )}
+
+                {selectionInspector.questionMeta && (
+                  <>
+                    <span className="w-px h-5 bg-white/20 mx-0.5 flex-shrink-0" />
+                    <div className="inline-flex items-center rounded-md bg-white/10 overflow-hidden flex-shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => selectionInspector.changeAnswerLines(-1)}
+                        className="min-h-[34px] sm:min-h-[30px] px-2.5 hover:bg-white/20 text-xs font-bold"
+                        title="Fewer answer lines"
+                      >
+                        L−
+                      </button>
+                      <span className="px-2 text-xs font-semibold tabular-nums text-white/90">
+                        {selectionInspector.questionMeta.answerLines}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => selectionInspector.changeAnswerLines(1)}
+                        className="min-h-[34px] sm:min-h-[30px] px-2.5 hover:bg-white/20 text-xs font-bold"
+                        title="More answer lines"
+                      >
+                        L+
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                <span className="w-px h-5 bg-white/20 mx-0.5 flex-shrink-0" />
+
+                <button
+                  type="button"
+                  onClick={selectionInspector.resetSelected}
+                  className="min-h-[34px] sm:min-h-[30px] px-2.5 rounded-md bg-white/10 hover:bg-red-600 flex-shrink-0 inline-flex items-center gap-1 text-[11px] font-medium"
+                  title="Reset selected"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Reset</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={selectionInspector.clearSelection}
+                  className="min-h-[34px] sm:min-h-[30px] px-2.5 rounded-md bg-[#2d6a4f] hover:bg-[#23543e] text-white text-[11px] font-semibold ml-auto flex-shrink-0"
+                >
+                  Done
+                </button>
+              </div>
+            )}
+
             <ZoomablePreviewViewport
               scaleMode={scaleMode}
               fitScale={fitScale}
@@ -1708,10 +1857,11 @@ export const Step3Editor: React.FC<Step3EditorProps> = ({
                 onPageCountChange={handlePageCountChange}
                 onFitScaleChange={handleFitScaleChange}
                 onSelectionChange={(ids) => setSelectedLayoutCount(ids.length)}
+                onSelectionInspectorChange={setSelectionInspector}
               />
             </ZoomablePreviewViewport>
 
-            <div className="px-3 py-1 border-t border-[#e0dbd1] bg-[#f8f5ef] text-[10px] text-[#78716c] flex items-center justify-between flex-shrink-0">
+            <div className="hidden sm:flex px-3 py-1 border-t border-[#e0dbd1] bg-[#f8f5ef] text-[10px] text-[#78716c] items-center justify-between flex-shrink-0">
               <span>
                 {interactiveEdit
                   ? 'Click & drag to move · Arrow keys nudge (Shift = 10px) · Double-click text to edit'

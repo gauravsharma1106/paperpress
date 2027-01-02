@@ -7,6 +7,7 @@ import { useAuth } from './AuthProvider';
 
 interface Step0ModePickerProps {
   hasSavedDraft: boolean;
+  isCloudDraft?: boolean;
   savedTitle?: string;
   savedMode?: PaperMode;
   onSelectMode: (mode: PaperMode) => void;
@@ -114,6 +115,7 @@ const OmrSheetGlyph = () => (
 
 export const Step0ModePicker: React.FC<Step0ModePickerProps> = ({
   hasSavedDraft,
+  isCloudDraft = false,
   savedTitle,
   savedMode,
   onSelectMode,
@@ -249,7 +251,8 @@ export const Step0ModePicker: React.FC<Step0ModePickerProps> = ({
             <span className="inline-flex items-center gap-2 text-[#1c1917] font-medium truncate">
               <FileCheck2 className="w-4 h-4 text-[#2d6a4f] flex-shrink-0" />
               <span className="truncate">
-                Resume draft: <strong>{savedTitle || 'Untitled Exam'}</strong>
+                Resume {isCloudDraft ? 'cloud ' : ''}draft:{' '}
+                <strong>{savedTitle || 'Untitled Exam'}</strong>
               </span>
             </span>
             <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-[#f2efe9] text-[#57534e] flex-shrink-0">

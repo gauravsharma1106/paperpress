@@ -9,12 +9,13 @@ import {
 } from '@/lib/parser';
 import { extractTextFromDocument } from '@/lib/file-import';
 import { QuestionBankModal } from './QuestionBankModal';
+import { SymbolBankModal } from './SymbolBankModal';
 import {
   SAMPLE_SCIENCE_RAW_TEXT,
   SAMPLE_MATH_RAW_TEXT,
   SAMPLE_HINDI_BILINGUAL_RAW_TEXT,
 } from '@/lib/sample-data';
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Upload, AlertTriangle, Trash2, BookOpen, Check } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Upload, AlertTriangle, Trash2, BookOpen, Check, Sparkles } from 'lucide-react';
 
 function formatQuestionsForRawEditor(questions: QuestionItem[], startNum: number): string {
   return questions
@@ -50,16 +51,18 @@ export const Step2PasteParser: React.FC<Step2PasteParserProps> = ({
   initialRawText = '',
   onBack,
 }) => {
-  const [rawText, setRawText] = useState<string>(initialRawText || SAMPLE_SCIENCE_RAW_TEXT);
+  const [rawText, setRawText] = useState<string>(initialRawText);
   const [showGuide, setShowGuide] = useState<boolean>(false);
   const [isImporting, setIsImporting] = useState<boolean>(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
   const [bankOpen, setBankOpen] = useState<boolean>(false);
+  const [symbolOpen, setSymbolOpen] = useState<boolean>(false);
   const [bankNotice, setBankNotice] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
+  const cursorPosRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
 
   const parsedPreview = useMemo(() => parsePastedExamText(rawText), [rawText]);
 
@@ -138,6 +141,25 @@ export const Step2PasteParser: React.FC<Step2PasteParserProps> = ({
     setTimeout(() => setBankNotice((cur) => (cur === msg ? null : cur)), 3000);
   };
 
+  const handleInsertSymbol = (char: string) => {
+    const el = textareaRef.current;
+    const start = el ? el.selectionStart : cursorPosRef.current.start;
+    const end = el ? el.selectionEnd : cursorPosRef.current.end;
+    const safeStart = Math.max(0, Math.min(start ?? rawText.length, rawText.length));
+    const safeEnd = Math.max(safeStart, Math.min(end ?? safeStart, rawText.length));
+
+    setRawText((prev) => prev.slice(0, safeStart) + char + prev.slice(safeEnd));
+    const nextPos = safeStart + char.length;
+    cursorPosRef.current = { start: nextPos, end: nextPos };
+
+    requestAnimationFrame(() => {
+      if (textareaRef.current) {
+        textareaRef.current.focus();
+        textareaRef.current.setSelectionRange(nextPos, nextPos);
+      }
+    });
+  };
+
   const rawLines = useMemo(() => rawText.split(/\r?\n/), [rawText]);
 
   return (
@@ -192,6 +214,22 @@ export const Step2PasteParser: React.FC<Step2PasteParserProps> = ({
           <code>.docx</code>), PDF (<code>.pdf</code>), or text (<code>.txt</code>) file here.
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              if (textareaRef.current) {
+                cursorPosRef.current = {
+                  start: textareaRef.current.selectionStart,
+                  end: textareaRef.current.selectionEnd,
+                };
+              }
+              setSymbolOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#e6c4b5] bg-[#f8ede8] hover:bg-[#f2dfd6] text-xs font-semibold text-[#b44c2a]"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Symbols (Ω ∑ √)</span>
+          </button>
           <button
             type="button"
             onClick={() => setBankOpen(true)}
@@ -431,6 +469,13 @@ export const Step2PasteParser: React.FC<Step2PasteParserProps> = ({
         onInsertQuestion={(q) => handleInsertFromBank([q])}
         onBuildPaperFromSelection={(qs) => handleInsertFromBank(qs)}
         insertSelectedLabel="Load Selected into Questions"
+      />
+
+      {/* Symbol Bank with Search, Visual Description Match & Draw-to-Find */}
+      <SymbolBankModal
+        open={symbolOpen}
+        onClose={() => setSymbolOpen(false)}
+        onInsertSymbol={handleInsertSymbol}
       />
     </div>
   );

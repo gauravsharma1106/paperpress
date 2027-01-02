@@ -19,19 +19,64 @@ import { Step5OmrStudio } from '@/components/Step5OmrStudio';
 import { KeyboardShortcutsModal } from '@/components/KeyboardShortcutsModal';
 import { CloudPapersModal } from '@/components/CloudPapersModal';
 import { useAuth } from '@/components/AuthProvider';
-import { upsertCloudPaper } from '@/lib/cloud-sync';
+import { upsertCloudPaper, listCloudPapers } from '@/lib/cloud-sync';
 
 const STORAGE_KEY = 'paperpress_current_paper_v2';
 const MAX_HISTORY = 30;
+
+function createBlankPaper(mode: PaperMode = 'standard', baseTemplate?: ExamTemplate): ExamPaper {
+  const tpl: ExamTemplate = baseTemplate
+    ? {
+        ...JSON.parse(JSON.stringify(baseTemplate)),
+        styling:
+          mode === 'worksheet'
+            ? {
+                ...baseTemplate.styling,
+                answerSpaceEnabled: true,
+                answerSpaceLines: baseTemplate.styling.answerSpaceLines ?? 3,
+                answerSpaceStyle: baseTemplate.styling.answerSpaceStyle || 'lines',
+              }
+            : mode === 'standard'
+            ? { ...baseTemplate.styling, answerSpaceEnabled: false }
+            : { ...baseTemplate.styling },
+      }
+    : JSON.parse(JSON.stringify(DEFAULT_TEMPLATE));
+
+  if (mode === 'worksheet') {
+    tpl.styling.answerSpaceEnabled = true;
+    tpl.styling.answerSpaceLines = tpl.styling.answerSpaceLines ?? 3;
+    tpl.styling.answerSpaceStyle = tpl.styling.answerSpaceStyle || 'lines';
+  }
+
+  return {
+    id: `paper_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    mode,
+    title: tpl.examTitle || 'Untitled Exam',
+    template: tpl,
+    sections: [
+      {
+        id: 'sec_1',
+        title: 'SECTION A',
+        description: '',
+        questions: [],
+      },
+    ],
+    totalAllocatedMarks: 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
 
 export default function Home() {
   const [currentStep, setCurrentStep] = useState<number>(0);
   const [paperMode, setPaperMode] = useState<PaperMode>('standard');
   const [hasSavedDraft, setHasSavedDraft] = useState<boolean>(false);
+  const [isCloudDraft, setIsCloudDraft] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [cloudModalOpen, setCloudModalOpen] = useState<boolean>(false);
   const [toast, setToast] = useState<string | null>(null);
-  const { user, openAuthModal } = useAuth();
+  const { user, configured, papersVersion, openAuthModal } = useAuth();
+  const hasEditedRef = React.useRef<boolean>(false);
+  const suppressNextAutoSyncRef = React.useRef<boolean>(false);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -39,34 +84,20 @@ export default function Home() {
   }, []);
 
   const [template, setTemplate] = useState<ExamTemplate>(DEFAULT_TEMPLATE);
-  const [rawText, setRawText] = useState<string>(SAMPLE_SCIENCE_RAW_TEXT);
-  const [paper, setPaper] = useState<ExamPaper>(() => {
-    const initialSections = parsePastedExamText(SAMPLE_SCIENCE_RAW_TEXT);
-    const total = initialSections.reduce(
-      (sum, sec) =>
-        sum + sec.questions.reduce((qSum, q) => qSum + (q.marks !== undefined ? q.marks : 0), 0),
-      0
-    );
-    return {
-      id: 'paper_1',
-      mode: 'standard',
-      title: DEFAULT_TEMPLATE.examTitle,
-      template: DEFAULT_TEMPLATE,
-      sections: initialSections,
-      totalAllocatedMarks: total,
-      updatedAt: new Date().toISOString(),
-    };
-  });
+  const [rawText, setRawText] = useState<string>('');
+  const [paper, setPaper] = useState<ExamPaper>(() => createBlankPaper('standard'));
 
   // Undo / Redo history stack
   const [historyPast, setHistoryPast] = useState<ExamPaper[]>([]);
   const [historyFuture, setHistoryFuture] = useState<ExamPaper[]>([]);
 
   const updatePaperWithHistory = useCallback((next: ExamPaper) => {
+    hasEditedRef.current = true;
+    setHasSavedDraft(true);
     setPaper((prev) => {
       setHistoryPast((p) => [...p.slice(-(MAX_HISTORY - 1)), prev]);
       setHistoryFuture([]);
-      return next;
+      return { ...next, updatedAt: next.updatedAt || new Date().toISOString() };
     });
     setTemplate(next.template);
   }, []);
@@ -103,11 +134,16 @@ export default function Home() {
         localStorage.getItem(STORAGE_KEY) || localStorage.getItem('examcrafter_current_paper');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed?.template && parsed?.sections) {
+        const qCount = (parsed?.sections || []).reduce(
+          (sum: number, s: ExamSection) => sum + (s?.questions?.length || 0),
+          0
+        );
+        if (parsed?.template && parsed?.sections && (qCount > 0 || parsed?.template?.institution?.name)) {
+          suppressNextAutoSyncRef.current = true;
           setPaper(parsed);
           setTemplate(parsed.template);
           setPaperMode(parsed.mode || 'standard');
-          setHasSavedDraft(true);
+          setHasSavedDraft(qCount > 0 || Boolean(parsed?.template?.examTitle));
         }
       }
     } catch (e) {
@@ -120,6 +156,8 @@ export default function Home() {
       const modeParam = params.get('mode');
       if (modeParam === 'standard' || modeParam === 'worksheet' || modeParam === 'omr') {
         setPaperMode(modeParam);
+        setPaper(createBlankPaper(modeParam));
+        setRawText('');
         setCurrentStep(1);
         window.history.replaceState({}, '', window.location.pathname);
       }
@@ -128,13 +166,86 @@ export default function Home() {
     }
   }, []);
 
+  // Automatically save draft to localStorage when user actually edited or has questions
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...paper, mode: paperMode }));
+      const qCount = paper.sections.reduce((s, sec) => s + sec.questions.length, 0);
+      if (hasEditedRef.current || qCount > 0) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...paper, mode: paperMode }));
+      }
     } catch {
       // Ignore quota exceeded
     }
   }, [paper, paperMode]);
+
+  // REAL-TIME CROSS-DEVICE DRAFT SYNC (pull latest draft from Supabase on login / device switch)
+  useEffect(() => {
+    if (!user || !configured) {
+      setIsCloudDraft(false);
+      return;
+    }
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const rows = await listCloudPapers(user.id);
+        if (cancelled || rows.length === 0) return;
+        const latest = rows[0]; // sorted by updated_at desc
+        const cloudTime = new Date(latest.updated_at).getTime();
+        const localTime = paper.updatedAt ? new Date(paper.updatedAt).getTime() : 0;
+        const localQCount = paper.sections.reduce((s, sec) => s + sec.questions.length, 0);
+
+        if (!hasEditedRef.current && (localQCount === 0 || cloudTime > localTime + 2000)) {
+          suppressNextAutoSyncRef.current = true;
+          setPaper(latest.data);
+          setTemplate(latest.data.template);
+          setPaperMode((latest.mode as PaperMode) || latest.data.mode || 'standard');
+          setHasSavedDraft(true);
+          setIsCloudDraft(true);
+          try {
+            localStorage.setItem(
+              STORAGE_KEY,
+              JSON.stringify({ ...latest.data, mode: latest.mode || 'standard' })
+            );
+          } catch {
+            // ignore
+          }
+        } else if (latest.id === paper.id) {
+          setIsCloudDraft(true);
+        }
+      } catch {
+        // ignore offline errors
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, configured, papersVersion]);
+
+  // Auto-push active draft to Supabase (1.5s debounced) whenever signed-in user edits
+  useEffect(() => {
+    if (!user || !configured || !hasEditedRef.current) return;
+    if (suppressNextAutoSyncRef.current) {
+      suppressNextAutoSyncRef.current = false;
+      return;
+    }
+    const qCount = paper.sections.reduce((s, sec) => s + sec.questions.length, 0);
+    if (qCount === 0 && !paper.template.examTitle?.trim()) return;
+
+    const timer = setTimeout(() => {
+      upsertCloudPaper(user.id, { ...paper, mode: paperMode })
+        .then(() => {
+          setIsCloudDraft(true);
+        })
+        .catch(() => {
+          // silently retry on next edit / reconnect
+        });
+    }, 1500);
+
+    return () => clearTimeout(timer);
+  }, [paper, paperMode, user, configured]);
 
   // Global keyboard shortcuts: Alt+0..5 step navigation, ? shortcuts modal, Ctrl+Z/Y on Steps 1-2
   useEffect(() => {
@@ -182,33 +293,16 @@ export default function Home() {
   }, [currentStep, shortcutsOpen, handleUndo, handleRedo]);
 
   const handleSelectMode = (mode: PaperMode) => {
+    // Always start with a clean empty slate when creating a new paper!
+    const freshPaper = createBlankPaper(mode);
     setPaperMode(mode);
-    const nextStyling =
-      mode === 'worksheet'
-        ? {
-            ...template.styling,
-            answerSpaceEnabled: true,
-            answerSpaceLines: template.styling.answerSpaceLines ?? 3,
-            answerSpaceStyle: template.styling.answerSpaceStyle || 'lines',
-          }
-        : mode === 'standard'
-        ? {
-            ...template.styling,
-            answerSpaceEnabled: false,
-          }
-        : template.styling;
-
-    const nextTemplate: ExamTemplate = {
-      ...template,
-      styling: nextStyling,
-    };
-    setTemplate(nextTemplate);
-    setPaper((prev) => ({
-      ...prev,
-      mode,
-      template: nextTemplate,
-      updatedAt: new Date().toISOString(),
-    }));
+    setTemplate(freshPaper.template);
+    setRawText('');
+    setHistoryPast([]);
+    setHistoryFuture([]);
+    hasEditedRef.current = false;
+    suppressNextAutoSyncRef.current = true;
+    setPaper(freshPaper);
     setCurrentStep(1);
   };
 
@@ -388,7 +482,8 @@ export default function Home() {
         {currentStep === 0 && (
           <Step0ModePicker
             hasSavedDraft={hasSavedDraft}
-            savedTitle={paper.template.institution.name || paper.title}
+            isCloudDraft={isCloudDraft}
+            savedTitle={paper.template.examTitle || paper.template.institution.name || paper.title}
             savedMode={paperMode}
             onSelectMode={handleSelectMode}
             onResumeDraft={handleResumeDraft}
